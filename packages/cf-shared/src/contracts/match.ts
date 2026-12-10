@@ -7,7 +7,7 @@ import {
   Struct,
   optional,
 } from "effect/Schema";
-import { User } from "./user.js";
+import { Gender, User } from "./user.js";
 
 // --- Enums ---
 
@@ -41,6 +41,66 @@ export const Match = Struct({
 });
 export type Match = typeof Match.Type;
 
+// --- Slim match candidate (BR: wire projection of User) ---
+// The bot renders a match card from exactly these fields (see
+// buildMatchCard/buildChatLink in cf-bot) and shows only the first
+// image/video. Sending the full User (~2 kB) for every candidate plus
+// storing it in the KV match queue wasted most of those bytes.
+export const MatchCandidate = Struct({
+  id: String,
+  username: optional(String),
+  displayName: optional(String),
+  bio: optional(String),
+  age: optional(Number),
+  birthDate: optional(String),
+  gender: optional(Gender),
+  interests: optional(Array(String)),
+  mediaUrls: optional(
+    Array(
+      Struct({
+        url: String,
+        type: Literals(["image", "video"]),
+      }),
+    ),
+  ),
+  location: optional(
+    Struct({
+      latitude: optional(Number),
+      longitude: optional(Number),
+      city: optional(String),
+      country: optional(String),
+    }),
+  ),
+});
+export type MatchCandidate = typeof MatchCandidate.Type;
+
+export function toMatchCandidate(user: typeof User.Type): MatchCandidate {
+  const firstRenderable = user.mediaUrls?.find(
+    (m) => m.type === "image" || m.type === "video",
+  );
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    bio: user.bio,
+    age: user.age,
+    birthDate: user.birthDate,
+    gender: user.gender,
+    interests: user.interests,
+    mediaUrls: firstRenderable
+      ? [{ url: firstRenderable.url, type: firstRenderable.type }]
+      : undefined,
+    location: user.location
+      ? {
+          latitude: user.location.latitude,
+          longitude: user.location.longitude,
+          city: user.location.city,
+          country: user.location.country,
+        }
+      : undefined,
+  };
+}
+
 // --- Request/Response Types ---
 
 export const GetPotentialMatchesRequest = Struct({
@@ -50,7 +110,7 @@ export const GetPotentialMatchesRequest = Struct({
 export type GetPotentialMatchesRequest = typeof GetPotentialMatchesRequest.Type;
 
 export const GetPotentialMatchesResponse = Struct({
-  potentialMatches: Array(User),
+  potentialMatches: Array(MatchCandidate),
 });
 export type GetPotentialMatchesResponse =
   typeof GetPotentialMatchesResponse.Type;

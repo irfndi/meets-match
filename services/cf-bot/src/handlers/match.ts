@@ -1,7 +1,12 @@
 import { InlineKeyboard, Keyboard } from "grammy";
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
-import { createLogger, type Preferences, User } from "@meetsmatch/cf-shared";
+import {
+  createLogger,
+  type Preferences,
+  User,
+  MatchCandidate,
+} from "@meetsmatch/cf-shared";
 import { Schema } from "effect";
 
 const log = createLogger("cf-bot");
@@ -212,7 +217,7 @@ async function fetchPotentialMatches(
   env: Env,
   userId: string,
   limit = 5,
-): Promise<{ matches: Array<User>; relaxed: boolean }> {
+): Promise<{ matches: Array<MatchCandidate>; relaxed: boolean }> {
   try {
     const res = await env.API_SERVICE.fetch(
       new Request(
@@ -227,7 +232,7 @@ async function fetchPotentialMatches(
     );
     if (!res.ok) return { matches: [], relaxed: false };
     const data = (await res.json()) as {
-      potentialMatches?: Array<User>;
+      potentialMatches?: Array<MatchCandidate>;
       relaxed?: boolean;
     };
     return {
@@ -252,7 +257,7 @@ const DM_BYPASS_LIMIT = 100;
 const DM_BYPASS_TTL = 86400; // 24 hours
 
 interface MatchQueue {
-  matches: readonly User[];
+  matches: readonly MatchCandidate[];
   index: number;
   tier: string;
   relaxed: boolean;
@@ -268,7 +273,7 @@ interface LastAction {
 }
 
 const MatchQueueSchema = Schema.Struct({
-  matches: Schema.Array(User),
+  matches: Schema.Array(MatchCandidate),
   index: Schema.Number,
   tier: Schema.String,
   relaxed: Schema.optional(Schema.Boolean),
@@ -520,7 +525,7 @@ function formatDistance(km: number): string {
 }
 
 function buildMatchCard(
-  otherUser: User,
+  otherUser: MatchCandidate,
   lang: Language,
   myLocation?: { latitude: number; longitude: number },
 ): string {
@@ -590,7 +595,7 @@ function buildMatchCard(
   return parts.join("\n");
 }
 
-function buildChatLink(otherUser: User): string {
+function buildChatLink(otherUser: MatchCandidate): string {
   const username = otherUser.username;
   const displayName = otherUser.displayName ?? "Someone";
   if (username) {
@@ -601,7 +606,7 @@ function buildChatLink(otherUser: User): string {
 
 async function sendMatchCard(
   ctx: MyContext,
-  match: User,
+  match: MatchCandidate,
   lang: Language,
   tier: string,
   myLocation?: { latitude: number; longitude: number },
