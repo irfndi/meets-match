@@ -74,7 +74,7 @@ function processExpiringUser(
       notificationId,
       userId,
       type: "SUBSCRIPTION_EXPIRING",
-      payload: JSON.stringify({ days: "3" }),
+      payload: { days: "3" },
     }).pipe(Effect.result);
 
     if (enqueueResult._tag === "Failure") {
