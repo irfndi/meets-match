@@ -502,6 +502,16 @@ export class MatchRepository {
             );
           }
         }
+        // Skip is a premium perk (bot keyboard hides it for free users,
+        // but the API must not trust that display-only gate).
+        if (this.userRepo) {
+          const status = await Effect.runPromise(
+            this.userRepo.getInteractionStatus(req.userId),
+          ).catch(() => null);
+          if (status?.tier === "free") {
+            throw new ValidationError("tier", "Skip requires Premium");
+          }
+        }
         await this.db
           .prepare(
             `UPDATE matches SET ${actionCol} = 'skip', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
@@ -568,6 +578,30 @@ export class MatchRepository {
           return { restored: false, match: row };
         }
 
+        // Undo is premium-only and window-bound server-side (the bot
+        // has enforced both, but direct API calls bypassed them).
+        // Enforced when the interaction status can be loaded (always
+        // true in prod, where the actor is a match participant).
+        if (this.userRepo) {
+          const status = await Effect.runPromise(
+            this.userRepo.getInteractionStatus(req.userId),
+          ).catch(() => null);
+          if (status) {
+            if (status.tier === "free") {
+              throw new ValidationError("tier", "Undo requires Premium");
+            }
+            const updatedAtMs = row.updatedAt
+              ? parseSqliteTimestamp(row.updatedAt)
+              : Number.NaN;
+            if (
+              !Number.isNaN(updatedAtMs) &&
+              Date.now() - updatedAtMs > 60 * 60 * 1000
+            ) {
+              throw new ValidationError("undo", "Undo window expired");
+            }
+          }
+        }
+
         // Revert the user's action back to 'none'
         // If it was a mutual match, we also need to revert the match status
         const otherAction = isUser1 ? row.user2Action : row.user1Action;
@@ -599,6 +633,23 @@ export class MatchRepository {
               .bind(req.matchId)
               .run();
           }
+        }
+
+        // Refund the daily quota the undone action consumed.
+        if (myAction === "LIKE") {
+          await this.db
+            .prepare(
+              "UPDATE users SET daily_likes_used = MAX(0, daily_likes_used - 1) WHERE id = ?",
+            )
+            .bind(req.userId)
+            .run();
+        } else if (myAction === "DISLIKE") {
+          await this.db
+            .prepare(
+              "UPDATE users SET daily_dislikes_used = MAX(0, daily_dislikes_used - 1) WHERE id = ?",
+            )
+            .bind(req.userId)
+            .run();
         }
 
         const updated = await this.db
