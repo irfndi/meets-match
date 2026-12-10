@@ -44,7 +44,6 @@ export async function runCleanupJob(env: Env): Promise<void> {
 }
 
 function cleanupEffect(env: Env): Effect.Effect<void, Error, never> {
-
   const db = env.DB;
   return Effect.gen(function* () {
     const now = new Date();
