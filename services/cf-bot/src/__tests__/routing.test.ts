@@ -180,6 +180,51 @@ describe("Fetch Handler Routing", () => {
     expect(mockBotInstance.handleUpdate).toHaveBeenCalledTimes(2);
   });
 
+  // Bug caught: crash-after-send + reclaim resend delivered the same
+  // notification twice. Bot dedupes by notificationId in KV.
+  it("dedupes /send-notification by notificationId", async () => {
+    const store = new Map<string, string>();
+    const kv = {
+      get: vi.fn(async (k: string) => store.get(k) ?? null),
+      put: vi.fn(async (k: string, v: string) => {
+        store.set(k, v);
+      }),
+      delete: vi.fn(async (k: string) => {
+        store.delete(k);
+      }),
+    };
+    const env = createEnv({ KV: asKVNamespace(kv) } as Partial<Env>);
+    const mod = await import("../index.js");
+    const makeReq = () =>
+      new Request("http://localhost/send-notification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: "123",
+          type: "like",
+          notificationId: "notif-1",
+          payload: JSON.stringify({ fromDisplayName: "Alice" }),
+        }),
+      });
+
+    const first = await mod.default.fetch(
+      makeReq(),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(first.status).toBe(200);
+    expect(mockBotInstance.api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(store.get("notif:notif-1")).toBe("1");
+
+    const second = await mod.default.fetch(
+      makeReq(),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(second.status).toBe(200);
+    expect(mockBotInstance.api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("unknown route returns 404", async () => {
     const mod = await import("../index.js");
     const res = await mod.default.fetch(

@@ -97,6 +97,7 @@ const SessionStateSchema = Schema.Struct({
 const SendNotificationBodySchema = Schema.Struct({
   userId: Schema.String,
   type: Schema.String,
+  notificationId: Schema.optional(Schema.String),
   payload: Schema.optional(
     Schema.Union([
       Schema.String,
@@ -1114,6 +1115,23 @@ export default {
           }
         }
 
+        // Dedupe by notification id (formal fixed variant: crash-after-
+        // send + reclaim resend must not double-deliver to the user).
+        if (body.notificationId) {
+          const seen = await env.KV.get(`notif:${body.notificationId}`).catch(
+            () => null,
+          );
+          if (seen) {
+            return new Response(
+              JSON.stringify({ success: true, deduped: true }),
+              {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              },
+            );
+          }
+        }
+
         const bot = createBot(env);
         let message: string;
         let keyboard: import("grammy").InlineKeyboard | undefined;
@@ -1261,6 +1279,12 @@ export default {
             ? { is_disabled: false }
             : undefined,
         });
+
+        if (body.notificationId) {
+          await env.KV.put(`notif:${body.notificationId}`, "1", {
+            expirationTtl: 86_400,
+          }).catch(() => {});
+        }
 
         return new Response(JSON.stringify({ success: true }), {
           status: 200,
