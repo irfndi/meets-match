@@ -63,7 +63,7 @@ async function enqueueNotification(
         body: JSON.stringify({
           userId,
           type,
-          payload: JSON.stringify(payload),
+          payload,
         }),
       }),
     );

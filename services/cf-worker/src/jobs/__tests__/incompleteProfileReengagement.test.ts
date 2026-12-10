@@ -134,7 +134,7 @@ describe("runIncompleteProfileReengagementJob", () => {
     expect(env._send).toHaveBeenCalledTimes(1);
     const call = (env._send.mock.calls as unknown[][])[0]![0] as string;
     const body = JSON.parse(call) as NotificationBody;
-    const payload = JSON.parse(body.payload) as NotificationPayload;
+    const payload = body.payload as NotificationPayload;
     expect(payload.message).toContain("There");
   });
 
@@ -150,7 +150,7 @@ describe("runIncompleteProfileReengagementJob", () => {
     const calls = env._send.mock.calls as unknown[][];
     const call = calls[0]![0] as string;
     const body = JSON.parse(call) as NotificationBody;
-    const payload = JSON.parse(body.payload) as NotificationPayload;
+    const payload = body.payload as NotificationPayload;
     expect(payload.message).toContain("Kamu");
   });
 
@@ -171,7 +171,7 @@ describe("runIncompleteProfileReengagementJob", () => {
     const calls = env._send.mock.calls as unknown[][];
     const call = calls[0]![0] as string;
     const body = JSON.parse(call) as NotificationBody;
-    const payload = JSON.parse(body.payload) as NotificationPayload;
+    const payload = body.payload as NotificationPayload;
     expect(payload.message).toContain("Test_Name");
   });
 

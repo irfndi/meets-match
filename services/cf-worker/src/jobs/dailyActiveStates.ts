@@ -226,7 +226,7 @@ function processDailyCandidate(
       notificationId,
       userId: id,
       type,
-      payload: JSON.stringify(payload),
+      payload,
     }).pipe(Effect.result);
 
     if (enqueueResult._tag === "Failure") {

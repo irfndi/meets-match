@@ -1,6 +1,6 @@
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 import type { Queue, Fetcher } from "@cloudflare/workers-types";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger, NotificationPayload } from "@meetsmatch/cf-shared";
 
 const log = createLogger("cf-worker.queue-consumer");
 
@@ -8,7 +8,7 @@ export interface NotificationMessage {
   notificationId: string;
   userId: string;
   type: string;
-  payload?: string;
+  payload?: Record<string, string | number | boolean>;
 }
 
 export class NotificationQueueProducer {
@@ -29,12 +29,7 @@ type Db = D1Database;
 
 interface NotificationRow {
   id: string;
-  user_id: string;
-  type: string;
-  payload: string | null;
   status: string;
-  attempt_count: number;
-  max_attempts: number;
 }
 
 const dbRun = (
@@ -117,7 +112,7 @@ export function persistAndEnqueue(
             message.userId,
             message.type,
             "TELEGRAM",
-            message.payload ?? "{}",
+            JSON.stringify(message.payload ?? {}),
           )
           .run(),
       catch: (error) => new Error(`persistNotification: ${String(error)}`),
@@ -187,11 +182,36 @@ export class NotificationQueueConsumer {
         log.warn("processOne", "Invalid JSON in message body, discarding");
         return yield* ack(message);
       }
+      // In-flight legacy messages carry payload as a JSON string;
+      // normalize to an object once so downstream sees one shape.
+      const payloadAsRecord = Schema.decodeUnknownOption(NotificationPayload)(
+        body.payload,
+      );
+      if (payloadAsRecord._tag === "Some") {
+        body = { ...body, payload: payloadAsRecord.value };
+      } else {
+        const payloadAsString = Schema.decodeUnknownOption(Schema.String)(
+          body.payload,
+        );
+        if (payloadAsString._tag === "Some") {
+          try {
+            const parsed = Schema.decodeUnknownOption(NotificationPayload)(
+              JSON.parse(payloadAsString.value),
+            );
+            body = {
+              ...body,
+              payload: parsed._tag === "Some" ? parsed.value : {},
+            };
+          } catch {
+            body = { ...body, payload: {} };
+          }
+        }
+      }
       const notificationId = String(body.notificationId);
 
       const notification = yield* dbFirst<NotificationRow>(
         db,
-        "SELECT * FROM notifications WHERE id = ?",
+        "SELECT id, status FROM notifications WHERE id = ?",
         notificationId,
       );
 

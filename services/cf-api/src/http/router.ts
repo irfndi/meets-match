@@ -1,4 +1,4 @@
-import { Effect, Exit, Cause } from "effect";
+import { Effect, Exit, Cause, Schema } from "effect";
 import type {
   D1Database,
   KVNamespace,
@@ -24,6 +24,7 @@ import {
   buildMediaPublicUrl,
   extractMediaKeyFromUrl,
   toMatchCandidate,
+  NotificationPayload,
 } from "@meetsmatch/cf-shared";
 import { getVersionInfo } from "../lib/version.js";
 
@@ -556,6 +557,24 @@ export class ApiRouter {
       | typeof import("@meetsmatch/cf-shared").Notification.Type
       | null = null;
     try {
+      // Payload travels as an object end-to-end; legacy string payloads
+      // are parsed once here. DB storage remains a JSON string (model).
+      let payloadObj: Record<string, string | number | boolean> | undefined;
+      const payloadAsRecord = Schema.decodeUnknownOption(NotificationPayload)(
+        body.payload,
+      );
+      if (payloadAsRecord._tag === "Some") {
+        payloadObj = payloadAsRecord.value;
+      } else if (Schema.is(Schema.String)(body.payload)) {
+        try {
+          const parsed = Schema.decodeUnknownOption(NotificationPayload)(
+            JSON.parse(body.payload),
+          );
+          payloadObj = parsed._tag === "Some" ? parsed.value : undefined;
+        } catch {
+          payloadObj = undefined;
+        }
+      }
       notification = await runEffect(
         this.notificationRepo.create({
           userId: String(body.userId),
@@ -567,7 +586,7 @@ export class ApiRouter {
                 body.channel,
               ) as typeof import("@meetsmatch/cf-shared").NotificationChannel.Type)
             : undefined,
-          payload: body.payload ? String(body.payload) : undefined,
+          payload: payloadObj,
           scheduledAt: body.scheduledAt ? String(body.scheduledAt) : undefined,
         }),
       );
@@ -577,7 +596,7 @@ export class ApiRouter {
           notificationId: notification.id,
           userId: notification.userId,
           type: notification.type,
-          payload: notification.payload,
+          payload: payloadObj,
         }),
       );
 

@@ -15,7 +15,11 @@ import {
 } from "./handlers/match.js";
 import { Schema } from "effect";
 import { matchesCommand, matchesCallbacks } from "./handlers/matches.js";
-import { buildMediaKey, buildMediaPublicUrl } from "@meetsmatch/cf-shared";
+import {
+  buildMediaKey,
+  buildMediaPublicUrl,
+  NotificationPayload,
+} from "@meetsmatch/cf-shared";
 import {
   settingsCommand,
   settingsCallbacks,
@@ -85,7 +89,15 @@ const SessionStateSchema = Schema.Struct({
 const SendNotificationBodySchema = Schema.Struct({
   userId: Schema.String,
   type: Schema.String,
-  payload: Schema.optional(Schema.String),
+  payload: Schema.optional(
+    Schema.Union([
+      Schema.String,
+      Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+      ),
+    ]),
+  ),
 });
 
 // BR: bot.init() issues a getMe API call (~0.55 kB + 1 RTT) on every
@@ -852,8 +864,17 @@ export default {
         const body = bodyResult.value;
         const userId = body.userId;
         const type = body.type;
-        const payload =
-          body.payload !== undefined ? JSON.parse(body.payload) : {};
+        let payload: Record<string, string | number | boolean> = {};
+        if (body.payload !== undefined) {
+          if (Schema.is(Schema.String)(body.payload)) {
+            const parsed = Schema.decodeUnknownOption(NotificationPayload)(
+              JSON.parse(body.payload),
+            );
+            payload = parsed._tag === "Some" ? parsed.value : {};
+          } else {
+            payload = body.payload;
+          }
+        }
 
         const bot = createBot(env);
         let message: string;
@@ -868,8 +889,8 @@ export default {
             ? otherUsernameOption.value
             : undefined;
 
-        function escapeMd(text: string): string {
-          return text.replace(/[_*[\]`\\]/g, "\\$&");
+        function escapeMd(text: string | number | boolean): string {
+          return String(text).replace(/[_*[\]`\\]/g, "\\$&");
         }
 
         if (type === "like") {

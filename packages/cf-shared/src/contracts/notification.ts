@@ -3,10 +3,19 @@ import {
   Boolean,
   Literals,
   Number,
+  Record,
   String,
   Struct,
+  Union,
   optional,
 } from "effect/Schema";
+
+/** Notification payloads are flat scalar records (message text, counts, flags). */
+export const NotificationPayload = Record(
+  String,
+  Union([String, Number, Boolean]),
+);
+export type NotificationPayload = typeof NotificationPayload.Type;
 
 // --- Enums ---
 
@@ -61,7 +70,7 @@ export const Notification = Struct({
   status: optional(NotificationStatus),
   title: optional(String),
   body: optional(String),
-  payload: optional(String), // JSON string
+  payload: optional(String), // JSON string (DB representation)
   retryCount: optional(Number),
   maxRetries: optional(Number),
   createdAt: optional(String),
@@ -80,7 +89,7 @@ export const EnqueueNotificationRequest = Struct({
   channel: optional(NotificationChannel),
   title: optional(String),
   body: optional(String),
-  payload: optional(String),
+  payload: optional(NotificationPayload),
   scheduledAt: optional(String),
 });
 export type EnqueueNotificationRequest = typeof EnqueueNotificationRequest.Type;
@@ -138,7 +147,7 @@ export const SendNotificationRequest = Struct({
   type: NotificationType,
   title: optional(String),
   body: optional(String),
-  payload: optional(String),
+  payload: optional(NotificationPayload),
 });
 export type SendNotificationRequest = typeof SendNotificationRequest.Type;
 

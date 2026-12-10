@@ -150,7 +150,7 @@ describe("NotificationQueueConsumer", () => {
   ) {
     const db = createMockD1({
       handler: (sql) => {
-        if (sql.includes("SELECT * FROM notifications WHERE id")) {
+        if (sql.includes("SELECT id, status FROM notifications WHERE id")) {
           return { results: dbRows };
         }
         return { results: [] };
@@ -227,7 +227,7 @@ describe("NotificationQueueConsumer", () => {
     );
     const db = createMockD1({
       handler: (sql) => {
-        if (sql.includes("SELECT * FROM notifications WHERE id")) {
+        if (sql.includes("SELECT id, status FROM notifications WHERE id")) {
           return { results: [{ id: "n1", status: "pending" }] };
         }
         return { results: [] };
@@ -330,7 +330,7 @@ describe("NotificationQueueConsumer", () => {
   it("retries when bot service fetch throws", async () => {
     const db = createMockD1({
       handler: (sql) => {
-        if (sql.includes("SELECT * FROM notifications WHERE id")) {
+        if (sql.includes("SELECT id, status FROM notifications WHERE id")) {
           return { results: [{ id: "n1", status: "pending" }] };
         }
         return { results: [] };

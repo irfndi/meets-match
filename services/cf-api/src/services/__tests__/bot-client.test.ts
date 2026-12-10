@@ -101,7 +101,7 @@ describe("sendNotification", () => {
     type: "MUTUAL_MATCH" as const,
     title: "You have a match!",
     body: "Someone likes you back",
-    payload: '{"matchId":"m1"}',
+    payload: { matchId: "m1" },
   };
   const response = { success: true };
 

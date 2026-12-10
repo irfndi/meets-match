@@ -181,7 +181,7 @@ describe("runBirthdayJob", () => {
     const sent = (env.NOTIFICATION_QUEUE.send as any).mock
       .calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     expect(payload.message).toContain("Alice*Bob");
   });
 
@@ -319,7 +319,7 @@ describe("runBirthdayJob", () => {
     const sent = (env.NOTIFICATION_QUEUE.send as any).mock
       .calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     expect(payload.message).toContain("Someone");
     vi.useRealTimers();
   });

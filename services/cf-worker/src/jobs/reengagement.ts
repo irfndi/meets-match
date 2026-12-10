@@ -76,6 +76,7 @@ interface ReengagementUser {
 }
 
 interface ReengagementPayload {
+  [key: string]: string | number;
   message: string;
   action: "find_match";
   stage: number;
@@ -329,7 +330,7 @@ function enqueueReengagement(
     notificationId,
     userId,
     type,
-    payload: JSON.stringify(payload),
+    payload,
   });
 }
 
