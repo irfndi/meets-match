@@ -443,15 +443,25 @@ export class ApiRouter {
       }
     }
     try {
-      const result = await runEffect(
-        this.matchRepo.getList({
-          userId,
-          status: status as
-            | typeof import("@meetsmatch/cf-shared").MatchStatus.Type
-            | undefined,
-          limit,
-        }),
-      );
+      const listReq = {
+        userId,
+        status: status as
+          | typeof import("@meetsmatch/cf-shared").MatchStatus.Type
+          | undefined,
+        limit,
+      };
+      if (searchParams.get("join") === "other") {
+        const joined = await runEffect(
+          this.matchRepo.getListWithOthers(listReq),
+        );
+        return jsonResponse({
+          items: joined.map(({ match, other }) => ({
+            match,
+            other: other ? toMatchCandidate(other) : undefined,
+          })),
+        });
+      }
+      const result = await runEffect(this.matchRepo.getList(listReq));
       return jsonResponse({ matches: result });
     } catch (error) {
       log.error("matchList", "Handler failed", undefined, error);

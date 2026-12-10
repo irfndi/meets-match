@@ -107,13 +107,16 @@ describe("Matches Handlers", () => {
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "456",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "456",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
+                  other: { id: "456", displayName: "Alice", age: 24 },
                 },
               ],
             }),
@@ -121,13 +124,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/456": () =>
-          new Response(
-            JSON.stringify({
-              user: { id: "456", displayName: "Alice", age: 24 },
-            }),
-            { status: 200 },
-          ),
       });
       await matchesCommand(ctx, env);
       expect(ctx.reply).toHaveBeenCalledTimes(3);
@@ -300,20 +296,22 @@ describe("Matches Handlers", () => {
       );
     });
 
-    it("should handle user fetch failure for mutual match gracefully", async () => {
+    it("should handle missing other user for mutual match gracefully", async () => {
       env.API_SERVICE = createMockApiService({
         "/users/123": () =>
           new Response(JSON.stringify({ user: completeUser }), { status: 200 }),
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "999",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "999",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
                 },
               ],
             }),
@@ -321,8 +319,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/999": () =>
-          new Response(JSON.stringify({ error: "fail" }), { status: 500 }),
       });
       await matchesCommand(ctx, env);
       expect(ctx.reply).toHaveBeenCalled();
@@ -355,13 +351,24 @@ describe("Matches Handlers", () => {
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "456",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "456",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
+                  other: {
+                    id: "456",
+                    displayName: "Alice",
+                    age: 24,
+                    bio: "Hi",
+                    mediaUrls: [
+                      { url: "https://example.com/pic.jpg", type: "image" },
+                    ],
+                  },
                 },
               ],
             }),
@@ -369,21 +376,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/456": () =>
-          new Response(
-            JSON.stringify({
-              user: {
-                id: "456",
-                displayName: "Alice",
-                age: 24,
-                bio: "Hi",
-                mediaUrls: [
-                  { url: "https://example.com/pic.jpg", type: "image" },
-                ],
-              },
-            }),
-            { status: 200 },
-          ),
       });
       await matchesCommand(ctx, env);
       expect(ctx.replyWithPhoto).toHaveBeenCalledWith(
@@ -402,13 +394,23 @@ describe("Matches Handlers", () => {
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "456",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "456",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
+                  other: {
+                    id: "456",
+                    displayName: "Alice",
+                    age: 24,
+                    mediaUrls: [
+                      { url: "https://example.com/vid.mp4", type: "video" },
+                    ],
+                  },
                 },
               ],
             }),
@@ -416,20 +418,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/456": () =>
-          new Response(
-            JSON.stringify({
-              user: {
-                id: "456",
-                displayName: "Alice",
-                age: 24,
-                mediaUrls: [
-                  { url: "https://example.com/vid.mp4", type: "video" },
-                ],
-              },
-            }),
-            { status: 200 },
-          ),
       });
       await matchesCommand(ctx, env);
       expect(ctx.replyWithVideo).toHaveBeenCalledWith(
@@ -593,13 +581,21 @@ describe("Matches Handlers", () => {
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "456",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "456",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
+                  other: {
+                    id: "456",
+                    displayName: "Alice",
+                    username: "alice_tg",
+                    age: 24,
+                  },
                 },
               ],
             }),
@@ -607,18 +603,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/456": () =>
-          new Response(
-            JSON.stringify({
-              user: {
-                id: "456",
-                displayName: "Alice",
-                username: "alice_tg",
-                age: 24,
-              },
-            }),
-            { status: 200 },
-          ),
       });
       await matchesCommand(ctx, env);
       expect(ctx.reply).toHaveBeenCalledWith(
@@ -634,13 +618,16 @@ describe("Matches Handlers", () => {
         "/matches?userId=123": () =>
           new Response(
             JSON.stringify({
-              matches: [
+              items: [
                 {
-                  id: "m1",
-                  user1Id: "123",
-                  user2Id: "456",
-                  status: "MATCHED",
-                  matched_at: "2024-01-01",
+                  match: {
+                    id: "m1",
+                    user1Id: "123",
+                    user2Id: "456",
+                    status: "MATCHED",
+                    matched_at: "2024-01-01",
+                  },
+                  other: { id: "456", displayName: "Alice", age: 24 },
                 },
               ],
             }),
@@ -648,13 +635,6 @@ describe("Matches Handlers", () => {
           ),
         "/users/123/pending-likes": () =>
           new Response(JSON.stringify({ pendingLikes: [] }), { status: 200 }),
-        "/users/456": () =>
-          new Response(
-            JSON.stringify({
-              user: { id: "456", displayName: "Alice", age: 24 },
-            }),
-            { status: 200 },
-          ),
       });
       await matchesCommand(ctx, env);
       expect(ctx.reply).toHaveBeenCalledWith(
