@@ -189,6 +189,21 @@ export async function getNotifications(
   return results.filter((n): n is Notification => n !== null);
 }
 
+/** Remove every notification originating from one user (used on block). */
+export async function removeNotificationsFrom(
+  env: Env,
+  userId: string,
+  fromUserId: string,
+): Promise<void> {
+  const notifications = await getNotifications(env, userId);
+  for (const n of notifications) {
+    const from = n.type === "mutual_match" ? n.otherUserId : n.fromUserId;
+    if (from === fromUserId) {
+      await removeNotification(env, userId, n.id);
+    }
+  }
+}
+
 export async function clearNotifications(
   env: Env,
   userId: string,
