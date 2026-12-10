@@ -20,8 +20,6 @@ import {
   NotFoundError,
   ValidationError,
   createLogger,
-  buildMediaKey,
-  buildMediaPublicUrl,
   extractMediaKeyFromUrl,
   toMatchCandidate,
   NotificationPayload,
@@ -47,9 +45,6 @@ interface JsonBody {
   tier?: "premium" | "premium_plus";
   expiresAt?: string;
   url?: string;
-  fileData?: string;
-  fileType?: string;
-  fileName?: string;
   reporterId?: string;
   reason?: string;
   mediaUrl?: string;
@@ -921,65 +916,34 @@ export class ApiRouter {
       let publicUrl: string;
       let fileType: string;
 
-      // Mode 1: URL already provided (bot uploaded directly to R2)
-      if (body.url) {
-        publicUrl = String(body.url);
-        fileType = String(body.type ?? "image");
-        if (fileType !== "image" && fileType !== "video") {
-          return jsonResponse({ error: "type must be image or video" }, 400);
-        }
-        // Validate the URL resolves to this user's own R2 key so a caller
-        // cannot register a URL pointing at another user's media.
-        const key = extractMediaKeyFromUrl(publicUrl);
-        if (!key || !key.startsWith(`${userId}/`)) {
-          return jsonResponse(
-            {
-              error: new ValidationError(
-                "url",
-                "URL must reference this user's own media",
-              ).message,
-            },
-            400,
-          );
-        }
-        console.log(
-          `[api:media] Registering pre-uploaded ${fileType} for user ${userId}: ${publicUrl}`,
-        );
+      // URL already provided (bot uploaded directly to R2). The legacy
+      // base64-in-JSON upload mode was removed: it had no callers and
+      // cost +33% bytes over binary for anyone who reintroduced it.
+      if (!body.url) {
+        return jsonResponse({ error: "url is required" }, 400);
       }
-      // Mode 2: Base64 data provided (legacy direct upload)
-      else {
-        const fileData = String(body.fileData ?? "");
-        fileType = String(body.fileType ?? "image");
-        const fileName = String(body.fileName ?? "media");
-
-        if (!fileData)
-          return jsonResponse({ error: "fileData or url is required" }, 400);
-        if (fileType !== "image" && fileType !== "video")
-          return jsonResponse(
-            { error: "fileType must be image or video" },
-            400,
-          );
-
-        // Decode base64 and upload to R2
-        const bytes = Uint8Array.from(atob(fileData), (c) => c.charCodeAt(0));
-        const ext =
-          fileType === "image"
-            ? fileName.endsWith(".png")
-              ? "png"
-              : "jpg"
-            : "mp4";
-        const key = buildMediaKey(userId, ext);
-        await this.env.MEDIA_BUCKET.put(key, bytes, {
-          httpMetadata: {
-            contentType: fileType === "image" ? `image/${ext}` : "video/mp4",
+      publicUrl = String(body.url);
+      fileType = String(body.type ?? "image");
+      if (fileType !== "image" && fileType !== "video") {
+        return jsonResponse({ error: "type must be image or video" }, 400);
+      }
+      // Validate the URL resolves to this user's own R2 key so a caller
+      // cannot register a URL pointing at another user's media.
+      const key = extractMediaKeyFromUrl(publicUrl);
+      if (!key || !key.startsWith(`${userId}/`)) {
+        return jsonResponse(
+          {
+            error: new ValidationError(
+              "url",
+              "URL must reference this user's own media",
+            ).message,
           },
-        });
-
-        publicUrl = buildMediaPublicUrl(key);
-        console.log(
-          `[api:media] Uploaded ${fileType} to R2 for user ${userId}: ${publicUrl}`,
+          400,
         );
       }
+      console.log(
+        `[api:media] Registering pre-uploaded ${fileType} for user ${userId}: ${publicUrl}`,
+      );
 
       const mediaItem = {
         url: publicUrl,

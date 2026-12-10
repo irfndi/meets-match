@@ -35,10 +35,6 @@ export class ApiError extends Error {
   }
 }
 
-function generateIdempotencyKey(): string {
-  return crypto.randomUUID();
-}
-
 export class ApiServiceClient implements IUserService {
   constructor(
     private readonly binding: Fetcher,
@@ -47,12 +43,9 @@ export class ApiServiceClient implements IUserService {
 
   private async request<T>(
     endpoint: string,
-    init: RequestInit & { idempotent?: boolean } = {},
+    init: RequestInit = {},
   ): Promise<T> {
     const headers = new Headers(init.headers);
-    if (init.idempotent) {
-      headers.set("Idempotency-Key", generateIdempotencyKey());
-    }
     if (this.apiSecret) {
       headers.set("x-api-secret", this.apiSecret);
     }
@@ -88,7 +81,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify(req),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 
@@ -149,7 +141,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify(req),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 
@@ -160,7 +151,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify({ userId: req.userId, message: req.message }),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 
@@ -187,7 +177,7 @@ export class ApiServiceClient implements IUserService {
   ): Promise<{ remaining: number; total: number }> {
     return this.request<{ remaining: number; total: number }>(
       `/users/${userId}/record-like`,
-      { method: "POST", idempotent: true },
+      { method: "POST" },
     );
   }
 
@@ -196,7 +186,7 @@ export class ApiServiceClient implements IUserService {
   ): Promise<{ remaining: number; total: number }> {
     return this.request<{ remaining: number; total: number }>(
       `/users/${userId}/record-dislike`,
-      { method: "POST", idempotent: true },
+      { method: "POST" },
     );
   }
 
@@ -215,7 +205,7 @@ export class ApiServiceClient implements IUserService {
   ): Promise<{ success: boolean; dmCredits: number }> {
     return this.request<{ success: boolean; dmCredits: number }>(
       `/users/${userId}/send-dm`,
-      { method: "POST", idempotent: true },
+      { method: "POST" },
     );
   }
 
@@ -230,7 +220,6 @@ export class ApiServiceClient implements IUserService {
         method: "POST",
         body: JSON.stringify({ amount, chargeId }),
         headers: { "Content-Type": "application/json" },
-        idempotent: true,
       },
     );
   }
@@ -249,24 +238,6 @@ export class ApiServiceClient implements IUserService {
         headers: { "Content-Type": "application/json" },
       },
     );
-  }
-
-  async uploadMedia(
-    userId: string,
-    fileData: string,
-    fileType: string,
-    fileName: string,
-  ): Promise<{
-    mediaUrls: Array<{ url: string; type: string; uploadedAt: string }>;
-  }> {
-    return this.request<{
-      mediaUrls: Array<{ url: string; type: string; uploadedAt: string }>;
-    }>(`/users/${userId}/media`, {
-      method: "POST",
-      body: JSON.stringify({ fileData, fileType, fileName }),
-      headers: { "Content-Type": "application/json" },
-      idempotent: true,
-    });
   }
 
   async deleteMedia(
@@ -292,7 +263,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify({ userId }),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 
@@ -307,7 +277,6 @@ export class ApiServiceClient implements IUserService {
         method: "POST",
         body: JSON.stringify({ reporterId, reason }),
         headers: { "Content-Type": "application/json" },
-        idempotent: true,
       },
     );
   }
@@ -315,14 +284,13 @@ export class ApiServiceClient implements IUserService {
   async restoreProfile(userId: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(
       `/users/${userId}/restore-profile`,
-      { method: "POST", idempotent: true },
+      { method: "POST" },
     );
   }
 
   async interact(userId: string): Promise<{ success: boolean }> {
     return this.request<{ success: boolean }>(`/users/${userId}/interact`, {
       method: "POST",
-      idempotent: true,
     });
   }
 
@@ -340,7 +308,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify({ blockedId }),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 
@@ -352,7 +319,6 @@ export class ApiServiceClient implements IUserService {
       method: "POST",
       body: JSON.stringify({ blockedId }),
       headers: { "Content-Type": "application/json" },
-      idempotent: true,
     });
   }
 }
