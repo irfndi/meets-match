@@ -531,7 +531,11 @@ export class MatchRepository {
 
   getPotentialMatches(
     req: GetPotentialMatchesRequest & { relaxFilters?: boolean },
-  ): Effect.Effect<Array<typeof User.Type>, DatabaseError, never> {
+  ): Effect.Effect<
+    Array<typeof User.Type>,
+    DatabaseError | NotFoundError,
+    never
+  > {
     return Effect.tryPromise({
       try: async () => {
         const limit = req.limit ?? 10;
@@ -977,7 +981,10 @@ export class MatchRepository {
 
         return selected.map((s) => s.user);
       },
-      catch: (error) => new DatabaseError("getPotentialMatches", error),
+      catch: (error) =>
+        error instanceof NotFoundError
+          ? error
+          : new DatabaseError("getPotentialMatches", error),
     });
   }
 

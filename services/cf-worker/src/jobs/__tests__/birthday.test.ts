@@ -142,7 +142,7 @@ describe("runBirthdayJob", () => {
     await expect(runBirthdayJob(env)).resolves.toBeUndefined();
   });
 
-  it("handles DB failure gracefully", async () => {
+  it("propagates DB failure instead of silently succeeding", async () => {
     const env = {
       DB: castForTest<import("@cloudflare/workers-types").D1Database>({
         prepare: vi.fn(() => {
@@ -165,7 +165,7 @@ describe("runBirthdayJob", () => {
       }),
     };
 
-    await expect(runBirthdayJob(env)).resolves.toBeUndefined();
+    await expect(runBirthdayJob(env)).rejects.toThrow("fetchBirthdays");
   });
 
   it("sends raw names without producer-side escaping", async () => {

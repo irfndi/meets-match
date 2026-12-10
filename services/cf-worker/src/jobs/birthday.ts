@@ -1,6 +1,10 @@
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import type { Env } from "../index.js";
-import { computeAgeFromBirthDate, createLogger } from "@meetsmatch/cf-shared";
+import {
+  computeAgeFromBirthDate,
+  createLogger,
+  runEffect,
+} from "@meetsmatch/cf-shared";
 import {
   NotificationQueueProducer,
   persistAndEnqueue,
@@ -74,26 +78,27 @@ export async function runBirthdayJob(env: Env): Promise<void> {
     yield* Effect.forEach(
       ageRefreshUsers,
       (user) => refreshAge(env, user, now),
-      { concurrency: 1, discard: true },
+      { concurrency: 10, discard: true },
     );
 
     yield* Effect.forEach(
       birthdayUsers,
       (user) => notifyMatches(env, producer, user),
-      { concurrency: 1, discard: true },
+      { concurrency: 5, discard: true },
     );
   });
 
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isFailure(exit)) {
-    const failure = Cause.findErrorOption(exit.cause);
-    if (failure._tag === "Some") {
-      log.error("runBirthdayJob", "Job failed", undefined, failure.value);
-    } else {
-      log.error("runBirthdayJob", "Job failed (defect)", undefined, exit.cause);
-    }
-  } else {
+  try {
+    await runEffect(effect);
     log.info("runBirthdayJob", "Job complete");
+  } catch (error) {
+    log.error(
+      "runBirthdayJob",
+      "Job failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    throw error instanceof Error ? error : new Error(String(error));
   }
 }
 
@@ -170,7 +175,19 @@ function notifyMatches(
           .all(),
       catch: (error) =>
         new Error(`fetchMatches ${birthdayUserId}: ${String(error)}`),
-    }).pipe(Effect.orElseSucceed(() => ({ results: [] as Array<unknown> })));
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() =>
+          log.error(
+            "fetchMatchesForBirthdayUser",
+            "Matches query failed; treating as no matches",
+            undefined,
+            error,
+          ),
+        ),
+      ),
+      Effect.orElseSucceed(() => ({ results: [] as Array<unknown> })),
+    );
 
     const matchIds = ((matches ?? []) as MatchRow[]).map((m) =>
       String(m.match_user_id),

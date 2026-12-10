@@ -301,6 +301,7 @@ function deliverOrMarkFailed(
         ),
       catch: (error) => new Error(String(error)),
     }).pipe(
+      Effect.timeout("10 seconds"),
       Effect.catch((err) =>
         Effect.gen(function* () {
           yield* dbRun(

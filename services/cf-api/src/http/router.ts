@@ -1,4 +1,4 @@
-import { Effect, Exit, Cause, Schema } from "effect";
+import { Schema } from "effect";
 import type {
   D1Database,
   KVNamespace,
@@ -20,6 +20,7 @@ import {
   NotFoundError,
   ValidationError,
   createLogger,
+  runEffect,
   extractMediaKeyFromUrl,
   toMatchCandidate,
   NotificationPayload,
@@ -72,18 +73,6 @@ interface MatchMessage {
 
 async function parseJsonBody(request: Request): Promise<JsonBody> {
   return (await request.json()) as JsonBody;
-}
-
-async function runEffect<A, E>(effect: Effect.Effect<A, E, never>): Promise<A> {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) {
-    return exit.value;
-  }
-  const failureOption = Cause.findErrorOption(exit.cause);
-  if (failureOption._tag === "Some") {
-    throw failureOption.value;
-  }
-  throw new Error(String(exit.cause));
 }
 
 export interface ApiEnv {
@@ -353,6 +342,8 @@ export class ApiRouter {
         relaxed,
       });
     } catch (error) {
+      if (error instanceof NotFoundError)
+        return jsonResponse({ error: error.message }, 404);
       log.error("potentialMatches", "Handler failed", undefined, error);
       return jsonResponse({ error: "Failed to get potential matches" }, 500);
     }
@@ -617,12 +608,22 @@ export class ApiRouter {
       );
     } catch (error) {
       if (notification) {
+        const failedNotificationId = notification.id;
         await runEffect(
           this.notificationRepo.markFailed(
-            notification.id,
+            failedNotificationId,
             "Queue send failed",
           ),
-        ).catch(() => {});
+        ).catch((markError) =>
+          log.error(
+            "enqueueNotification",
+            "Failed to mark notification failed after queue send failure",
+            { notificationId: failedNotificationId },
+            markError instanceof Error
+              ? markError
+              : new Error(String(markError)),
+          ),
+        );
       }
       log.error("enqueueNotification", "Handler failed", undefined, error);
       return jsonResponse({ error: "Failed to enqueue notification" }, 500);
@@ -959,6 +960,8 @@ export class ApiRouter {
       log.error("uploadMedia", "Upload failed", { userId }, error);
       if (error instanceof NotFoundError)
         return jsonResponse({ error: error.message }, 404);
+      if (error instanceof ValidationError)
+        return jsonResponse({ error: error.message }, 400);
       return jsonResponse({ error: "Failed to upload media" }, 500);
     }
   }
@@ -983,7 +986,14 @@ export class ApiRouter {
       // Extract key from URL and delete from R2
       const key = extractMediaKeyFromUrl(url);
       if (key && key.startsWith(`${userId}/`)) {
-        await this.env.MEDIA_BUCKET.delete(key).catch(() => {});
+        await this.env.MEDIA_BUCKET.delete(key).catch((deleteError) =>
+          log.warn(
+            "deleteMedia",
+            "Failed to delete R2 object",
+            { key },
+            deleteError,
+          ),
+        );
       } else if (key) {
         log.warn("deleteMedia", "Rejected delete for non-user-scoped key", {
           userId,

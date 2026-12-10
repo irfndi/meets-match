@@ -1259,7 +1259,7 @@ export class UserRepository {
     mediaItem: { url: string; type: string; uploadedAt: string },
   ): Effect.Effect<
     { mediaUrls: Array<{ url: string; type: string; uploadedAt: string }> },
-    DatabaseError | NotFoundError,
+    DatabaseError | NotFoundError | ValidationError,
     never
   > {
     return Effect.tryPromise({
@@ -1276,9 +1276,9 @@ export class UserRepository {
           uploadedAt: string;
         }> = current ? JSON.parse(String(current)) : [];
         if (mediaUrls.length >= 3)
-          throw new DatabaseError(
-            "addMedia",
-            new Error("Maximum 3 media items allowed"),
+          throw new ValidationError(
+            "mediaUrls",
+            "Maximum 3 media items allowed",
           );
         mediaUrls.push(mediaItem);
         await this.db
@@ -1288,7 +1288,7 @@ export class UserRepository {
         return { mediaUrls };
       },
       catch: (error) =>
-        error instanceof NotFoundError
+        error instanceof NotFoundError || error instanceof ValidationError
           ? error
           : new DatabaseError("addMedia", error),
     });

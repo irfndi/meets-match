@@ -1,6 +1,6 @@
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import type { Env } from "../index.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger, runEffect } from "@meetsmatch/cf-shared";
 import {
   NotificationQueueProducer,
   persistAndEnqueue,
@@ -59,17 +59,16 @@ const dbAll = <T = CleanupRow>(
  * 5. Clean old profile_views (>90 days)
  */
 export async function runCleanupJob(env: Env): Promise<void> {
-  const exit = await Effect.runPromiseExit(cleanupEffect(env));
-  if (Exit.isFailure(exit)) {
-    const failure = Cause.findErrorOption(exit.cause);
-    if (failure._tag === "Some") {
-      log.error("runCleanupJob", "Job failed", undefined, failure.value);
-    } else {
-      log.error("runCleanupJob", "Job failed (defect)", undefined, exit.cause);
-    }
-    throw failure._tag === "Some"
-      ? failure.value
-      : new Error(String(exit.cause));
+  try {
+    await runEffect(cleanupEffect(env));
+  } catch (error) {
+    log.error(
+      "runCleanupJob",
+      "Job failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    throw error instanceof Error ? error : new Error(String(error));
   }
 }
 

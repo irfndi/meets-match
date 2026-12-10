@@ -1,6 +1,6 @@
-import { Cause, Effect, Exit, pipe } from "effect";
+import { Effect, pipe } from "effect";
 import type { Env } from "../index.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger, runEffect } from "@meetsmatch/cf-shared";
 import {
   NotificationQueueProducer,
   persistAndEnqueue,
@@ -127,20 +127,16 @@ export async function runDailyActiveStatesJob(env: Env): Promise<void> {
     ),
   );
 
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isFailure(exit)) {
-    const failure = Cause.findErrorOption(exit.cause);
-    if (failure._tag === "Some") {
-      log.error("dailyActiveStates", "Job failed", undefined, failure.value);
-    } else {
-      log.error(
-        "dailyActiveStates",
-        "Job failed (defect)",
-        undefined,
-        exit.cause,
-      );
-    }
-    throw new Error(`Daily active states job failed: ${String(exit.cause)}`);
+  try {
+    await runEffect(effect);
+  } catch (error) {
+    log.error(
+      "dailyActiveStates",
+      "Job failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    throw error instanceof Error ? error : new Error(String(error));
   }
   log.info("dailyActiveStates", "Job complete");
 }
@@ -229,7 +225,19 @@ function processDailyCandidate(
           .run();
       },
       catch: (error) => new Error(`updateLastDailyMessage: ${String(error)}`),
-    }).pipe(Effect.catch(() => Effect.void));
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() =>
+          log.error(
+            "processDailyCandidate",
+            "Failed to record daily message timestamp",
+            { id },
+            error,
+          ),
+        ),
+      ),
+      Effect.catch(() => Effect.void),
+    );
 
     log.info("dailyActiveStates", `Sent ${type} to ${id}`);
   });
