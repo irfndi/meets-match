@@ -417,7 +417,7 @@ describe("runReengagementJob", () => {
     await expect(runReengagementJob(env)).rejects.toThrow();
   });
 
-  it("uses marketing count instead of real count", async () => {
+  it("uses the real nearby count in the payload", async () => {
     const env = createEnv({
       candidates: [
         {
@@ -437,8 +437,7 @@ describe("runReengagementJob", () => {
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
     const payload = body.payload;
-    expect(payload.marketingCount).toBeGreaterThanOrEqual(21);
-    expect(payload.marketingCount).toBeLessThanOrEqual(100);
+    expect(payload.marketingCount).toBe(1);
   });
 
   it("uses fallback gender label based on user gender when no preference", async () => {
