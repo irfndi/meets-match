@@ -22,13 +22,10 @@ import {
 const log = createLogger("cf-bot");
 
 export function isBotBlockedError(cause: unknown): boolean {
-  if (cause instanceof Error) {
-    return (
-      cause.message.includes("403: Forbidden: bot was blocked by the user") ||
-      cause.message.includes("Forbidden: bot was blocked by the user")
-    );
-  }
-  return false;
+  // Any permanent delivery failure (blocked, kicked, deactivated, chat
+  // not found, never-started) should be swallowed silently — retrying
+  // or error-replying can never succeed.
+  return isPermanentDeliveryError(cause);
 }
 
 /**
@@ -222,17 +219,34 @@ export async function replyWithError(
   // Record error in journey
   await recordJourneyError(env.KV, userId, traceId);
 
-  // Build enriched payload for background submission
-  const payloadPromise = buildErrorReportPayload(
-    ctx,
-    env,
-    traceId,
-    context,
-    cause ?? new Error("replyWithError called without error"),
-  );
+  // Build enriched payload for background submission. Silent severities
+  // (bot-blocked etc.) skip the expensive build entirely (health fetch +
+  // KV reads whose result was discarded). The built payload is persisted
+  // by traceId so the report callback can submit the ORIGINAL error
+  // instead of rebuilding a synthetic one from callback context.
+  const payloadPromise =
+    severity === "silent"
+      ? null
+      : buildErrorReportPayload(
+          ctx,
+          env,
+          traceId,
+          context,
+          cause ?? new Error("replyWithError called without error"),
+        );
+
+  if (payloadPromise) {
+    payloadPromise
+      .then((payload) =>
+        env.KV.put(`errtrace:${traceId}`, JSON.stringify(payload), {
+          expirationTtl: 86_400,
+        }),
+      )
+      .catch(() => {});
+  }
 
   // Admin alerting (skip for silent/expected errors like 403 bot blocked)
-  if (severity !== "silent") {
+  if (payloadPromise) {
     payloadPromise.then((payload) => {
       const alertPayload = {
         traceId,
@@ -249,13 +263,11 @@ export async function replyWithError(
     });
   }
 
-  // Build contextual message
+  // Build contextual message. The raw internal action name is kept out
+  // of the user-visible text (it is still in the stored report payload).
   const parts: string[] = [t("genericError", lang)];
   if (context?.command) {
     parts.push(t("errorCommandContext", lang, { command: context.command }));
-  }
-  if (context?.action) {
-    parts.push(t("errorActionContext", lang, { action: context.action }));
   }
   parts.push(t("errorTraceId", lang, { traceId }));
   parts.push(t("errorReportPrompt", lang));
@@ -267,16 +279,19 @@ export async function replyWithError(
 
   try {
     await ctx.reply(parts.join("\n"), {
+      parse_mode: "Markdown",
       reply_markup: keyboard,
     });
   } catch (err) {
+    // Never throw from error reporting: callers assume this resolves
+    // (a throw strands callback spinners and masks the original error).
     if (isBotBlockedError(err)) {
       log.info("replyWithError", "User blocked bot, skipping error reply", {
         userId,
       });
       return;
     }
-    throw err;
+    log.error("replyWithError", "Failed to send error reply", { userId }, err);
   }
 }
 
@@ -290,16 +305,26 @@ export async function handleErrorReportCallback(
   const userId = String(ctx.from.id);
 
   try {
-    // Re-build enriched payload with callback context
-    const payload = await buildErrorReportPayload(
-      ctx,
-      env,
-      traceId,
-      { action: "error_report_callback" },
-      Object.assign(new Error("User-submitted error report"), {
-        code: "USER_SUBMITTED_REPORT",
-      }),
-    );
+    // Prefer the payload persisted at error time (original cause/stack);
+    // rebuild from callback context only when it has expired/evicted.
+    let payload: ErrorReportPayload | null = null;
+    try {
+      const raw = await env.KV.get(`errtrace:${traceId}`);
+      if (raw) payload = JSON.parse(raw) as ErrorReportPayload;
+    } catch {
+      payload = null;
+    }
+    if (!payload) {
+      payload = await buildErrorReportPayload(
+        ctx,
+        env,
+        traceId,
+        { action: "error_report_callback" },
+        Object.assign(new Error("User-submitted error report"), {
+          code: "USER_SUBMITTED_REPORT",
+        }),
+      );
+    }
 
     const headers = new Headers({ "Content-Type": "application/json" });
     if (env.API_SECRET) headers.set("x-api-secret", env.API_SECRET);
@@ -340,6 +365,15 @@ export async function handleErrorReportCallback(
       botVersion: payload.botVersion,
       apiVersion: payload.apiVersion,
     });
+
+    // One-shot: drop the stored payload and defang the Report button on
+    // the original error message so re-taps cannot duplicate the report.
+    await env.KV.delete(`errtrace:${traceId}`).catch(() => {});
+    await ctx
+      .editMessageReplyMarkup?.({
+        reply_markup: new InlineKeyboard(),
+      })
+      .catch(() => {});
 
     await ctx
       .answerCallbackQuery(t("errorReportThankYou", lang))

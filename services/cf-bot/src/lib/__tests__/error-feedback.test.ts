@@ -106,14 +106,15 @@ describe("Error Feedback", () => {
       expect(keyboard).toBeDefined();
     });
 
-    it("sends error message with action context", async () => {
+    it("does not leak raw internal action names to users", async () => {
       await replyWithError(ctx, env, "en", {
         action: "send_dm",
         targetUserId: "456",
       });
       expect(ctx.reply).toHaveBeenCalledTimes(1);
       const text = (ctx.reply as any).mock.calls[0][0] as string;
-      expect(text).toContain("Action: send\\_dm");
+      expect(text).not.toContain("send_dm");
+      expect(text).toContain("Trace ID:");
     });
 
     it("records error in journey", async () => {
@@ -151,13 +152,13 @@ describe("Error Feedback", () => {
       await expect(replyWithError(ctx, env, "en")).resolves.toBeUndefined();
     });
 
-    it("rethrows non-403 errors from ctx.reply", async () => {
+    it("does not throw when ctx.reply fails with a non-permanent error", async () => {
       ctx = mockCtx({
         reply: vi.fn().mockRejectedValue(new Error("Network error")),
       });
-      await expect(replyWithError(ctx, env, "en")).rejects.toThrow(
-        "Network error",
-      );
+      // Regression: replyWithError used to rethrow, stranding caller
+      // callback spinners and masking the original error.
+      await expect(replyWithError(ctx, env, "en")).resolves.toBeUndefined();
     });
   });
 
