@@ -8,6 +8,7 @@ import {
   type UserProfile,
 } from "./user-utils.js";
 import { getMainMenuKeyboard } from "./main-menu.js";
+import { track, userDims } from "./analytics.js";
 import { t, type Language, type Translations } from "./i18n.js";
 import { InlineKeyboard, Keyboard } from "grammy";
 import { isBotBlockedError } from "./error-feedback.js";
@@ -287,6 +288,10 @@ export async function continueOnboarding(
     if (shouldSkipStep(step, user, seenFields)) continue;
 
     await startConversation(env.KV, userId, step.field);
+    track(env, "onboarding_step", userId, {
+      ...userDims(user),
+      extra: `${step.field}:shown`,
+    });
 
     if (step.showOnce) {
       await markOnboardingSeen(env.KV, userId, step.field);
@@ -478,6 +483,7 @@ export async function checkAndUpdateProfileComplete(
     const { complete, missing } = getProfileCompleteness(user);
     if (complete && missing.length === 0 && !user.isProfileComplete) {
       await updateUserProfileComplete(env, userId, true);
+      track(env, "profile_complete", userId, userDims(user));
       return true;
     }
     return false;
@@ -690,6 +696,7 @@ export async function handleContactMessage(
 
   // Update user with phone number
   const success = await updateUser(env, userId, { phoneNumber });
+  if (success) track(env, "phone_verified", userId, { extra: lang });
   if (success) {
     // Only clear conversation state if this was a phone verification flow
     const state = await getConversationState(env.KV, userId);

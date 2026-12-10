@@ -102,6 +102,7 @@ export default Stack(
       API_SERVICE: Api,
       MEDIA_BUCKET: MEDIA,
       ERROR_ANALYTICS: BOT_ERRORS,
+      METRICS_ANALYTICS: BOT_METRICS,
       ENVIRONMENT: environment,
       // Each stage talks to its own Telegram bot: prod uses BOT_TOKEN, dev
       // uses BOT_TOKEN_DEV so the staging bot never replies as the prod bot.
@@ -145,6 +146,7 @@ export default Stack(
         API_SERVICE: Api,
         BOT_SERVICE: Bot,
         API_SECRET: apiSecret,
+        METRICS_ANALYTICS: BOT_METRICS,
       },
     });
 

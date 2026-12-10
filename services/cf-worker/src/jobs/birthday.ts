@@ -31,7 +31,10 @@ export async function runBirthdayJob(env: Env): Promise<void> {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
-  const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
+  const producer = new NotificationQueueProducer(
+    env.NOTIFICATION_QUEUE,
+    env.METRICS_ANALYTICS,
+  );
 
   const effect = Effect.gen(function* () {
     const { results } = yield* Effect.tryPromise({

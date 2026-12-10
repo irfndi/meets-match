@@ -8,6 +8,7 @@ import { replyWithError } from "../lib/error-feedback.js";
 import type { User } from "@meetsmatch/cf-shared";
 import { t, type Language } from "../lib/i18n.js";
 import { PREMIUM_STARS, PREMIUM_PLUS_STARS } from "../lib/payments.js";
+import { track } from "../lib/analytics.js";
 import { showNextMatch, fetchUserLang } from "./match.js";
 
 const log = createLogger("cf-bot");
@@ -168,6 +169,7 @@ export const premiumCommand = async (
     lang = (result.user.language as Language) ?? "en";
     const status = await getInteractionStatus(env, userId);
     const tier = status?.tier ?? "free";
+    track(env, "premium_viewed", userId, { tier, extra: lang });
 
     // Fetch expiry date for paid tiers
     let expiryLine = "";
@@ -310,6 +312,9 @@ export const referralCommand = async (
     const info = await getReferralInfo(env, userId);
     const botUsername = await getBotUsername(ctx);
     const code = info?.code;
+    track(env, "referral_screen", userId, {
+      extra: code ? "has_code" : "no_code",
+    });
     const link =
       botUsername && code
         ? `https://t.me/${botUsername}?start=ref_${code}`

@@ -12,12 +12,30 @@ export interface NotificationMessage {
 }
 
 export class NotificationQueueProducer {
-  constructor(private readonly queue: Queue) {}
+  constructor(
+    private readonly queue: Queue,
+    private readonly analytics?: AnalyticsEngineDataset,
+  ) {}
 
   enqueue(message: NotificationMessage): Effect.Effect<void, Error, never> {
     return Effect.tryPromise({
       try: async () => {
         await this.queue.send(JSON.stringify(message));
+        try {
+          this.analytics?.writeDataPoint({
+            blobs: [
+              "notif_sent",
+              "unknown",
+              "unknown",
+              "unknown",
+              message.type,
+            ],
+            doubles: [1, Date.now(), 0],
+            indexes: [message.userId],
+          });
+        } catch {
+          // Analytics must never block delivery.
+        }
       },
       catch: (error) =>
         error instanceof Error ? error : new Error(String(error)),

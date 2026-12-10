@@ -8,6 +8,7 @@ import {
   type UserProfile,
 } from "../lib/user-utils.js";
 import { getMainMenuKeyboard } from "../lib/main-menu.js";
+import { track } from "../lib/analytics.js";
 import {
   continueOnboarding,
   promptPhoneVerification,
@@ -104,8 +105,11 @@ export const startCommand = async (ctx: MyContext, env: Env): Promise<void> => {
         }),
       );
       if (applyRes.ok) {
+        track(env, "referral_apply", String(ctx.from.id), { extra: "ok" });
         const data = (await applyRes.json()) as { message?: string };
         await ctx.reply(`🎉 ${data.message ?? "Referral applied!"}`);
+      } else {
+        track(env, "referral_apply", String(ctx.from.id), { extra: "fail" });
       }
     }
 
@@ -167,6 +171,7 @@ export const languageCallback = async (
     await ctx
       .answerCallbackQuery(`Language set to ${getLanguageLabel(selectedLang)}`)
       .catch(() => {});
+    track(env, "lang_selected", userId, { extra: selectedLang });
     await ctx
       .editMessageText(t("welcomeNew", selectedLang), {
         parse_mode: "Markdown",

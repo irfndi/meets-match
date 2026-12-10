@@ -27,6 +27,7 @@ import {
   replyWithVideoCached,
 } from "../lib/telegram-media.js";
 import { GIFTS, DM_CREDIT_STARS } from "../lib/payments.js";
+import { track, userDims } from "../lib/analytics.js";
 import { replyWithError, recordActionJourney } from "../lib/error-feedback.js";
 import {
   getConversationState,
@@ -772,6 +773,10 @@ export const matchCommand = async (ctx: MyContext, env: Env): Promise<void> => {
     // Defensive: filter out own profile if API somehow returns it
     users = users.filter((u) => String(u.id) !== userId);
     if (users.length === 0) {
+      track(env, "queue_empty", userId, {
+        ...userDims(user),
+        extra: relaxed ? "relaxed" : "strict",
+      });
       const noMatchKeyboard = new InlineKeyboard()
         .text("🎁 Invite Friends", "referral:show")
         .row()
@@ -791,6 +796,12 @@ export const matchCommand = async (ctx: MyContext, env: Env): Promise<void> => {
       userLat != null && userLon != null
         ? { latitude: Number(userLat), longitude: Number(userLon) }
         : undefined;
+
+    track(env, "queue_shown", userId, {
+      ...userDims(user),
+      extra: relaxed ? "relaxed" : "strict",
+      value: users.length,
+    });
 
     // Store queue and show first match only. Lazily mint the referral
     // code for legacy users who predated code-at-creation (the prompt
@@ -934,6 +945,7 @@ async function handleMatchAction(
       await client.recordLike(userId);
 
       if (likeRes.isMutual) {
+        track(env, "mutual", userId, { tier, extra: targetUserId });
         const otherUserRes = await client.getUser({ userId: targetUserId });
         const otherUser = otherUserRes.user;
         const name = otherUser.displayName ?? "Someone";
@@ -949,6 +961,10 @@ async function handleMatchAction(
           {
             parse_mode: "Markdown",
             link_preview_options: { is_disabled: false },
+            reply_markup: new InlineKeyboard().text(
+              t("matchInviteFriendsButton", lang),
+              "referral:show",
+            ),
           },
         );
 
@@ -1005,16 +1021,19 @@ async function handleMatchAction(
     // Visual feedback
     if (action === "like") {
       await recordActionJourney(ctx, env, "like", targetUserId);
+      track(env, "like", userId, { tier, extra: targetUserId });
       await ctx.reply(t("matchLikeSuccess", lang), {
         reply_markup: getMatchActionKeyboard(tier, lang),
       });
     } else if (action === "dislike") {
       await recordActionJourney(ctx, env, "dislike", targetUserId);
+      track(env, "dislike", userId, { tier, extra: targetUserId });
       await ctx.reply(t("matchDislikeSuccess", lang), {
         reply_markup: getMatchActionKeyboard(tier, lang),
       });
     } else if (action === "skip") {
       await recordActionJourney(ctx, env, "skip", targetUserId);
+      track(env, "skip", userId, { tier, extra: targetUserId });
       await ctx.reply(t("matchSkipSuccess", lang), {
         reply_markup: getMatchActionKeyboard(tier, lang),
       });
@@ -1482,6 +1501,7 @@ export async function handleLikeMessageConversation(
     await client.recordLike(userId);
 
     if (likeRes.isMutual) {
+      track(env, "mutual", userId, { extra: targetUserId });
       const otherUserRes = await client.getUser({ userId: targetUserId });
       const otherUser = otherUserRes.user;
       const name = otherUser.displayName ?? "Someone";
@@ -1617,6 +1637,7 @@ export async function handleLikeMessageMedia(
     await client.recordLike(userId);
 
     if (likeRes.isMutual) {
+      track(env, "mutual", userId, { extra: targetUserId });
       const otherUserRes = await client.getUser({ userId: targetUserId });
       const otherUser = otherUserRes.user;
       const name = otherUser.displayName ?? "Someone";
