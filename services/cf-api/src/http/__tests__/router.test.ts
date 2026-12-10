@@ -560,6 +560,21 @@ describe("ApiRouter", () => {
       );
       expect(response.status).toBe(200);
     });
+
+    it("summarizes pending-likes to id+displayName with ?summary=1", async () => {
+      const response = await router.route(
+        new Request("http://api/users/u1/pending-likes?summary=1"),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        pendingLikes: Array<{ id: string; displayName?: string }>;
+        count: number;
+      };
+      expect(body.count).toBe(body.pendingLikes.length);
+      for (const liker of body.pendingLikes) {
+        expect(Object.keys(liker).sort()).toEqual(["displayName", "id"]);
+      }
+    });
   });
 
   describe("error handling", () => {

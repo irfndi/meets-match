@@ -153,7 +153,7 @@ export class ApiRouter {
         case url.pathname.startsWith("/users/") &&
           url.pathname.endsWith("/pending-likes") &&
           method === "GET":
-          return this.handleGetPendingLikes(url.pathname);
+          return this.handleGetPendingLikes(url.pathname, url.searchParams);
         case url.pathname.startsWith("/users/") &&
           url.pathname.endsWith("/swipe-status") &&
           method === "GET":
@@ -362,7 +362,10 @@ export class ApiRouter {
     }
   }
 
-  private async handleGetPendingLikes(path: string): Promise<Response> {
+  private async handleGetPendingLikes(
+    path: string,
+    searchParams?: URLSearchParams,
+  ): Promise<Response> {
     const userId = path.replace("/users/", "").replace("/pending-likes", "");
     if (!userId) {
       return jsonResponse({ error: "user_id is required" }, 400);
@@ -371,6 +374,17 @@ export class ApiRouter {
       const result = await runEffect(
         this.matchRepo.getPendingLikes({ userId }),
       );
+      // BR: summary projection for callers that only need id+name
+      // (bot likes keyboard, worker existence checks via API).
+      if (searchParams?.get("summary") === "1") {
+        return jsonResponse({
+          pendingLikes: result.map((u) => ({
+            id: u.id,
+            displayName: u.displayName,
+          })),
+          count: result.length,
+        });
+      }
       return jsonResponse({ pendingLikes: result });
     } catch (error) {
       log.error("pendingLikes", "Handler failed", undefined, error);
