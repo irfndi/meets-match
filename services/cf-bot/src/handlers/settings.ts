@@ -6,11 +6,13 @@ import {
   setConversationState,
   clearConversationState,
   getConversationState,
+  promptPhoneVerification,
 } from "../lib/conversations.js";
 import {
   ensureUserExists,
   computeAgeFromBirthDate,
   getDefaultPreferences,
+  isPhoneVerified,
 } from "../lib/user-utils.js";
 import { getMainMenuKeyboard } from "../lib/main-menu.js";
 import {
@@ -62,15 +64,18 @@ function buildLanguageKeyboard(): InlineKeyboard {
   return keyboard;
 }
 
-function getSettingsKeyboard() {
-  return new InlineKeyboard()
+function getSettingsKeyboard(lang: Language, showPhoneVerify: boolean) {
+  const keyboard = new InlineKeyboard()
     .text("🎯 Age Range", "settings:age-range")
     .text("📍 Max Distance", "settings:distance")
     .row()
     .text("⚧ Gender Preference", "settings:gender-pref")
     .text("🌐 Language", "settings:language")
-    .row()
-    .text("❌ Close", "settings:close");
+    .row();
+  if (showPhoneVerify) {
+    keyboard.text(t("settingsVerifyPhone", lang), "settings:phone").row();
+  }
+  return keyboard.text("❌ Close", "settings:close");
 }
 
 function buildDistanceKeyboard(): InlineKeyboard {
@@ -184,7 +189,7 @@ export const settingsCommand = async (
 
     await ctx.reply(lines.join("\n"), {
       parse_mode: "Markdown",
-      reply_markup: getSettingsKeyboard(),
+      reply_markup: getSettingsKeyboard(lang, !isPhoneVerified(result.user)),
     });
   } catch (error) {
     log.error("settingsCommand", "Unhandled error", undefined, error);
@@ -255,6 +260,11 @@ export const settingsCallbacks = async (
             reply_markup: buildLanguageKeyboard(),
           },
         );
+        await ctx.answerCallbackQuery().catch(() => {});
+        break;
+      }
+      case "settings:phone": {
+        await promptPhoneVerification(ctx, env, lang);
         await ctx.answerCallbackQuery().catch(() => {});
         break;
       }

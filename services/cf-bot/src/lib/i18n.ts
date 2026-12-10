@@ -94,6 +94,8 @@ export interface Translations {
   genderPrefAllButton: string;
   phoneVerifyPrompt: string;
   phoneVerifyButton: string;
+  phoneSkipButton: string;
+  settingsVerifyPhone: string;
   phoneVerified: string;
   phoneSkipped: string;
   phoneShareOwn: string;
@@ -449,6 +451,8 @@ const en: Translations = {
     "📱 *One more step* — verify your phone number to build trust with your matches.\n\n" +
     "Tap the button below to share your contact. Your number is only visible to mutual matches.",
   phoneVerifyButton: "📲 Share my contact",
+  phoneSkipButton: "Skip for now",
+  settingsVerifyPhone: "📲 Verify phone",
   phoneVerified:
     "✅ Phone number verified! Your profile is now complete. Use *🔍 Find Match* to start discovering people!",
   phoneSkipped:
@@ -839,6 +843,8 @@ const id: Translations = {
     "📱 *Satu langkah lagi* — verifikasi nomor teleponmu untuk membangun kepercayaan dengan match-mu.\n\n" +
     "Ketuk tombol di bawah untuk membagikan kontakmu. Nomormu hanya terlihat oleh match yang saling suka.",
   phoneVerifyButton: "📲 Bagikan kontakku",
+  phoneSkipButton: "Lewati dulu",
+  settingsVerifyPhone: "📲 Verifikasi nomor",
   phoneVerified:
     "✅ Nomor telepon terverifikasi! Profilmu sekarang lengkap. Gunakan *🔍 Cari Match* untuk mulai menemukan orang!",
   phoneSkipped:
