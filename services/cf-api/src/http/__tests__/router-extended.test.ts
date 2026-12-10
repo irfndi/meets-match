@@ -191,7 +191,11 @@ describe("ApiRouter extended routes", () => {
           if (sql.includes("SELECT referral_code FROM users")) {
             return { results: [{ referral_code: "REF123" }] };
           }
-          if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+            )
+          ) {
             return {
               results: [
                 {
@@ -203,7 +207,11 @@ describe("ApiRouter extended routes", () => {
               ],
             };
           }
-          if (sql.includes("SELECT subscription_tier, daily_likes_used")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, daily_likes_used",
+            )
+          ) {
             return {
               results: [
                 {
@@ -217,7 +225,11 @@ describe("ApiRouter extended routes", () => {
               ],
             };
           }
-          if (sql.includes("SELECT subscription_tier, daily_dislikes_used")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, daily_dislikes_used",
+            )
+          ) {
             return {
               results: [
                 {
@@ -229,13 +241,21 @@ describe("ApiRouter extended routes", () => {
               ],
             };
           }
-          if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+            )
+          ) {
             return { results: [{ subscription_tier: "free", dm_credits: 5 }] };
           }
           if (sql.includes("SELECT dm_credits FROM users")) {
             return { results: [{ dm_credits: 5 }] };
           }
-          if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+            )
+          ) {
             return {
               results: [
                 {
@@ -587,7 +607,11 @@ describe("ApiRouter extended routes", () => {
     it("rejects when 3 media items already exist", async () => {
       const mockRouter = createRouter({
         handler: (sql) => {
-          if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+          if (
+            sql.includes(
+              "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+            )
+          ) {
             return {
               results: [
                 {

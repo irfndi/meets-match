@@ -335,6 +335,12 @@ export async function handleAgeRangeCallback(
         await ctx.answerCallbackQuery("Invalid selection.").catch(() => {});
         return true;
       }
+      if (min < 12 || min > 80) {
+        await ctx
+          .answerCallbackQuery("Age must be between 12 and 80.")
+          .catch(() => {});
+        return true;
+      }
       await setConversationState(env.KV, {
         userId,
         field: "age-range",
@@ -355,6 +361,12 @@ export async function handleAgeRangeCallback(
       const max = parseInt(data.replace("agerange:max:", ""), 10);
       if (Number.isNaN(max)) {
         await ctx.answerCallbackQuery("Invalid selection.").catch(() => {});
+        return true;
+      }
+      if (max < 12 || max > 80) {
+        await ctx
+          .answerCallbackQuery("Age must be between 12 and 80.")
+          .catch(() => {});
         return true;
       }
       const state = await getConversationState(env.KV, userId);

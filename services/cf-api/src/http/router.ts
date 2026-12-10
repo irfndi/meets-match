@@ -555,6 +555,8 @@ export class ApiRouter {
     } catch (error) {
       if (error instanceof NotFoundError)
         return jsonResponse({ error: error.message }, 404);
+      if (error instanceof ValidationError)
+        return jsonResponse({ error: error.message }, 400);
       log.error("matchAction", "Handler failed", undefined, error);
       return jsonResponse({ error: "Database error" }, 500);
     }

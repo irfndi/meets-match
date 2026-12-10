@@ -927,28 +927,28 @@ export default {
             .row();
         } else if (type === "BIRTHDAY") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `🎂 Someone has a birthday today!`;
           keyboard = new InlineKeyboard()
             .text("💕 View Matches", "matches")
             .row();
         } else if (type === "REENGAGEMENT_GENTLE") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `We miss you on MeetMatch! Come back and find your next match! 💕`;
           keyboard = new InlineKeyboard()
             .text("💘 Find Matches", "find_match")
             .row();
         } else if (type === "REENGAGEMENT_URGENT") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `🔥 New ${escapeMd(String(payload.label ?? "people"))} joined near you! Don't miss out.`;
           keyboard = new InlineKeyboard()
             .text("🔥 See Who's New", "find_match")
             .row();
         } else if (type === "REENGAGEMENT_LAST_CHANCE") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `🚨 Last call! Your matches are about to expire. Tap to see who's waiting.`;
           keyboard = new InlineKeyboard()
             .text("⚡ Reactivate Now", "find_match")
@@ -956,7 +956,7 @@ export default {
         } else if (type === "REENGAGEMENT") {
           // Back-compat for legacy "REENGAGEMENT" payloads already in the queue.
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `We miss you on MeetMatch! Come back and find your next match! 💘`;
           const action = payload.action as string | undefined;
           if (action === "find_match") {
@@ -971,28 +971,28 @@ export default {
           type === "INCOMPLETE_PROFILE_LAST_CHANCE"
         ) {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `Your profile is almost ready. Finish it up to start finding matches! 💕`;
           keyboard = new InlineKeyboard()
             .text("✨ Complete Profile", "profile:media")
             .row();
         } else if (type === "DAILY_LIKES_REMINDER") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `You've got new likes! Tap to see who's waiting. 💕`;
           keyboard = new InlineKeyboard()
             .text("💕 View My Likes", "matches")
             .row();
         } else if (type === "DAILY_EXPLORE_PROMPT") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `Fresh matches are waiting today! Take a quick look. ✨`;
           keyboard = new InlineKeyboard()
             .text("✨ See New Matches", "find_match")
             .row();
         } else if (type === "DAILY_ACTIVE_HAPPY") {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `Good to see you active! Keep the streak going 💪`;
           // No keyboard — passive nudge.
         } else if (type === "CLEANUP_MEDIA_DELETED") {
@@ -1004,7 +1004,7 @@ export default {
             .row();
         } else {
           message =
-            escapeMd(payload.message as string) ||
+            escapeMd(payload.message ?? "") ||
             `You have a new ${escapeMd(String(type))} notification!`;
         }
 

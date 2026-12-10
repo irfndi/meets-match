@@ -165,6 +165,24 @@ export async function ensureUserExists(
   try {
     const response = await client.getUser({ userId });
     if (response.user) {
+      // Refresh a changed Telegram username (previously only written at
+      // creation, so chat links stayed wrong forever after a rename).
+      const telegramUsername = ctx.from.username ?? undefined;
+      if (telegramUsername && response.user.username !== telegramUsername) {
+        await client
+          .updateUser({
+            userId,
+            user: { id: userId, username: telegramUsername },
+          })
+          .catch(() => {});
+        return {
+          user: {
+            ...response.user,
+            username: telegramUsername,
+          } as UserProfile,
+          created: false,
+        };
+      }
       return { user: response.user as UserProfile, created: false };
     }
   } catch (error) {

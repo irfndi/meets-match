@@ -401,9 +401,12 @@ export class UserRepository {
   ): Effect.Effect<boolean, DatabaseError, never> {
     return Effect.tryPromise({
       try: async () => {
+        // Activity also unhides profiles the cleanup job hid for
+        // inactivity — previously nothing ever cleared the flag, so a
+        // returning user stayed invisible to everyone else forever.
         await this.db
           .prepare(
-            "UPDATE users SET last_active = CURRENT_TIMESTAMP WHERE id = ?",
+            "UPDATE users SET last_active = CURRENT_TIMESTAMP, hidden_from_matches = 0 WHERE id = ?",
           )
           .bind(req.userId)
           .run();
@@ -441,13 +444,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_swipes_used, daily_swipes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_swipes_used, daily_swipes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_swipes_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_swipes_reset_at ?? "");
         const bonus = Number((row as UserDbRow).referral_bonus_swipes ?? 0);
@@ -495,13 +498,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_swipes_used, daily_swipes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_swipes_used, daily_swipes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_swipes_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_swipes_reset_at ?? "");
         const bonus = Number((row as UserDbRow).referral_bonus_swipes ?? 0);
@@ -558,13 +561,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_likes_used, daily_likes_reset_at, daily_dislikes_used, daily_dislikes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_likes_used, daily_likes_reset_at, daily_dislikes_used, daily_dislikes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let likesUsed = Number((row as UserDbRow).daily_likes_used ?? 0);
         let dislikesUsed = Number((row as UserDbRow).daily_dislikes_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_likes_reset_at ?? "");
@@ -630,13 +633,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_likes_used, daily_likes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_likes_used, daily_likes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_likes_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_likes_reset_at ?? "");
         const bonus = Number((row as UserDbRow).referral_bonus_swipes ?? 0);
@@ -686,13 +689,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_dislikes_used, daily_dislikes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_dislikes_used, daily_dislikes_reset_at, referral_bonus_swipes FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_dislikes_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_dislikes_reset_at ?? "");
         const bonus = Number((row as UserDbRow).referral_bonus_swipes ?? 0);
@@ -848,12 +851,12 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, dm_credits FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         const dmCredits = Number((row as UserDbRow).dm_credits ?? 0);
         const canSendDM =
           tier === "premium" || tier === "premium_plus" || dmCredits > 0;
@@ -877,12 +880,12 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, dm_credits FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let dmCredits = Number((row as UserDbRow).dm_credits ?? 0);
 
         if (tier === "premium" || tier === "premium_plus") {
@@ -1020,6 +1023,16 @@ export class UserRepository {
     });
   }
 
+  // Lazy expiry: an expired subscription reads as free everywhere,
+  // not only after the daily downgrade cron runs.
+  private effectiveTier(row: UserDbRow): string {
+    const expiresAt = row.subscription_expires_at;
+    if (expiresAt && Date.parse(String(expiresAt)) <= Date.now()) {
+      return "free";
+    }
+    return String(row.subscription_tier ?? "free");
+  }
+
   private toUser(row: UserDbRow): typeof User.Type {
     return {
       id: String(row.id),
@@ -1115,13 +1128,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_media_used, daily_media_reset_at FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_media_used, daily_media_reset_at FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_media_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_media_reset_at ?? "");
 
@@ -1166,13 +1179,13 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, daily_media_used, daily_media_reset_at FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, daily_media_used, daily_media_reset_at FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
 
-        const tier = String((row as UserDbRow).subscription_tier ?? "free");
+        const tier = this.effectiveTier(row as UserDbRow);
         let used = Number((row as UserDbRow).daily_media_used ?? 0);
         let resetAt = String((row as UserDbRow).daily_media_reset_at ?? "");
 
@@ -1303,10 +1316,22 @@ export class UserRepository {
           uploadedAt: string;
         }> = current ? JSON.parse(String(current)) : [];
         const filtered = mediaUrls.filter((m) => m.url !== url);
-        await this.db
-          .prepare("UPDATE users SET media_urls = ? WHERE id = ?")
-          .bind(JSON.stringify(filtered), userId)
-          .run();
+        // Deleting the last media must clear completeness in the same
+        // write, or cf-api eligibility (DB flag only) keeps showing a
+        // media-less profile that bot-side completeness rejects.
+        if (filtered.length === 0) {
+          await this.db
+            .prepare(
+              "UPDATE users SET media_urls = ?, is_profile_complete = 0 WHERE id = ?",
+            )
+            .bind(JSON.stringify(filtered), userId)
+            .run();
+        } else {
+          await this.db
+            .prepare("UPDATE users SET media_urls = ? WHERE id = ?")
+            .bind(JSON.stringify(filtered), userId)
+            .run();
+        }
         return { mediaUrls: filtered };
       },
       catch: (error) =>
@@ -1351,11 +1376,35 @@ export class UserRepository {
   restoreProfile(userId: string): Effect.Effect<boolean, DatabaseError, never> {
     return Effect.tryPromise({
       try: async () => {
-        await this.db
+        // Recompute completeness from the row instead of blindly setting
+        // it: a restored profile with no media must not become matchable.
+        const row = await this.db
           .prepare(
-            "UPDATE users SET hidden_from_matches = 0, media_deleted_at = NULL, is_profile_complete = 1 WHERE id = ?",
+            "SELECT first_name, birth_date, gender, bio, location, media_urls FROM users WHERE id = ?",
           )
           .bind(userId)
+          .first<UserDbRow>();
+        let complete = 0;
+        if (row) {
+          const media: unknown = row.media_urls
+            ? JSON.parse(String(row.media_urls))
+            : [];
+          complete =
+            row.first_name &&
+            row.birth_date &&
+            row.gender &&
+            row.bio &&
+            row.location &&
+            Array.isArray(media) &&
+            media.length > 0
+              ? 1
+              : 0;
+        }
+        await this.db
+          .prepare(
+            "UPDATE users SET hidden_from_matches = 0, media_deleted_at = NULL, is_profile_complete = ? WHERE id = ?",
+          )
+          .bind(complete, userId)
           .run();
         return true;
       },
