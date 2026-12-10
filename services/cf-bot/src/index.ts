@@ -1017,9 +1017,24 @@ export default {
       try {
         const update =
           (await request.json()) as import("@grammyjs/types").Update;
+        // Dedup redelivered updates (Telegram retries on timeout/5xx):
+        // mark seen only AFTER successful handling so a failed update
+        // still gets its retry. KV is eventually consistent, so this
+        // reliably covers sequential redelivery (the common case);
+        // payments are additionally protected by charge claims.
+        const updateId = update.update_id;
+        if (updateId !== undefined) {
+          const seen = await env.KV.get(`upd:${updateId}`).catch(() => null);
+          if (seen) return new Response("OK", { status: 200 });
+        }
         const bot = createBot(env);
         await initBotCached(bot, env.BOT_TOKEN);
         await bot.handleUpdate(update);
+        if (updateId !== undefined) {
+          await env.KV.put(`upd:${updateId}`, "1", {
+            expirationTtl: 3600,
+          }).catch(() => {});
+        }
         return new Response("OK", { status: 200 });
       } catch (error) {
         if (isBotBlockedError(error)) {
