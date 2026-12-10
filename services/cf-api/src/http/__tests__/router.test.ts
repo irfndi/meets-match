@@ -207,7 +207,7 @@ describe("ApiRouter", () => {
       );
       expect(response.status).toBe(200);
       const body = (await response.json()) as {
-        user: Record<string, unknown>;
+        user: { displayName?: string; language?: string };
       };
       // Mock row populates displayName but not language/phoneNumber.
       expect(Object.keys(body.user)).toEqual(["displayName"]);
