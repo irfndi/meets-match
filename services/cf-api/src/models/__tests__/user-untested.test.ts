@@ -990,8 +990,20 @@ describe("UserRepository grantDMCredits", () => {
 describe("UserRepository grantPremium", () => {
   function premiumHandler(updateChanges: number) {
     return createMockD1((sql) => {
-      if (sql.includes("SELECT id FROM users WHERE id =")) {
-        return { results: [{ id: "u1" }] };
+      if (
+        sql.includes(
+          "SELECT id, subscription_tier, subscription_expires_at FROM users WHERE id =",
+        )
+      ) {
+        return {
+          results: [
+            {
+              id: "u1",
+              subscription_tier: "free",
+              subscription_expires_at: null,
+            },
+          ],
+        };
       }
       if (sql.includes("UPDATE users SET subscription_tier")) {
         return { success: true, meta: { changes: updateChanges } };
@@ -1033,6 +1045,42 @@ describe("UserRepository grantPremium", () => {
     );
     const statements = (db.batch as any).mock.calls[0][0];
     expect(statements[1]._values).toContain("gift_premium");
+  });
+
+  it("never downgrades an active higher tier or shortens its expiry", async () => {
+    const db = createMockD1((sql) => {
+      if (
+        sql.includes(
+          "SELECT id, subscription_tier, subscription_expires_at FROM users WHERE id =",
+        )
+      ) {
+        return {
+          results: [
+            {
+              id: "u1",
+              subscription_tier: "premium_plus",
+              subscription_expires_at: "2027-06-01T00:00:00.000Z",
+            },
+          ],
+        };
+      }
+      if (sql.includes("UPDATE users SET subscription_tier")) {
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (sql.includes("INSERT OR IGNORE INTO payment_charges")) {
+        return { success: true, meta: { changes: 1 } };
+      }
+      return { results: [], success: true, meta: {} };
+    });
+    const repo = new UserRepository(db);
+    await runEffect(
+      repo.grantPremium("u1", "premium", "2026-09-01T00:00:00.000Z", "chg_x"),
+    );
+    const statements = (db.batch as any).mock.calls[0][0];
+    // UPDATE binds (tier, expiresAt, userId, chargeId): tier stays
+    // premium_plus and expiry stays the later existing date.
+    expect(statements[0]._values[0]).toBe("premium_plus");
+    expect(statements[0]._values[1]).toBe("2027-06-01T00:00:00.000Z");
   });
 
   it("throws NotFoundError when user missing", async () => {

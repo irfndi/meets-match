@@ -185,6 +185,13 @@ describe("ApiRouter extended routes", () => {
           if (sql.includes("SELECT * FROM users WHERE id")) {
             return { results: [makeUserResult(String(values[0]))] };
           }
+          if (
+            sql.includes(
+              "SELECT id, subscription_tier, subscription_expires_at FROM users WHERE id",
+            )
+          ) {
+            return { results: [makeUserResult(String(values[0]))] };
+          }
           if (sql.includes("SELECT id FROM users WHERE id")) {
             return { results: [{ id: String(values[0]) }] };
           }

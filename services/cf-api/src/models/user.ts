@@ -989,10 +989,36 @@ export class UserRepository {
     return Effect.tryPromise({
       try: async () => {
         const row = await this.db
-          .prepare("SELECT id FROM users WHERE id = ?")
+          .prepare(
+            "SELECT id, subscription_tier, subscription_expires_at FROM users WHERE id = ?",
+          )
           .bind(userId)
-          .first();
+          .first<UserDbRow>();
         if (!row) throw new NotFoundError("User", userId);
+
+        // Never downgrade or shorten an active subscription: a stale
+        // premium invoice paid while premium_plus is active must not
+        // strip the higher tier, and renewals extend from the later
+        // of the current expiry and the requested one.
+        const rank = (t: string): number =>
+          t === "premium_plus" ? 2 : t === "premium" ? 1 : 0;
+        const now = Date.now();
+        const existingExpiryMs = row.subscription_expires_at
+          ? Date.parse(String(row.subscription_expires_at))
+          : Number.NaN;
+        const existingActive =
+          !Number.isNaN(existingExpiryMs) && existingExpiryMs > now;
+        const existingTier = existingActive
+          ? String(row.subscription_tier ?? "free")
+          : "free";
+        const effectiveTier =
+          rank(existingTier) > rank(tier) ? existingTier : tier;
+        const requestedExpiryMs = Date.parse(expiresAt);
+        const effectiveExpiryMs = Math.max(
+          existingActive ? existingExpiryMs : 0,
+          Number.isNaN(requestedExpiryMs) ? 0 : requestedExpiryMs,
+        );
+        const effectiveExpiresAt = new Date(effectiveExpiryMs).toISOString();
 
         const results = await this.db.batch([
           this.db
@@ -1002,7 +1028,7 @@ export class UserRepository {
                  SELECT 1 FROM payment_charges WHERE charge_id = ?
                )`,
             )
-            .bind(tier, expiresAt, userId, chargeId),
+            .bind(effectiveTier, effectiveExpiresAt, userId, chargeId),
           this.db
             .prepare(
               `INSERT OR IGNORE INTO payment_charges (user_id, charge_id, kind)
@@ -1031,6 +1057,43 @@ export class UserRepository {
       return "free";
     }
     return String(row.subscription_tier ?? "free");
+  }
+
+  /**
+   * Atomically claim a Telegram charge id for an ordinary gift payment.
+   * Ordinary gifts previously had no claim, so a replayed
+   * successful_payment delivery re-sent the gift notifications.
+   * `granted` is false when the charge was already claimed.
+   */
+  claimGiftCharge(
+    userId: string,
+    chargeId: string,
+  ): Effect.Effect<{ granted: boolean }, DatabaseError | NotFoundError, never> {
+    return Effect.tryPromise({
+      try: async () => {
+        const row = await this.db
+          .prepare("SELECT id FROM users WHERE id = ?")
+          .bind(userId)
+          .first();
+        if (!row) throw new NotFoundError("User", userId);
+        const results = await this.db.batch([
+          this.db
+            .prepare(
+              `INSERT OR IGNORE INTO payment_charges (user_id, charge_id, kind)
+               VALUES (?, ?, 'gift')`,
+            )
+            .bind(userId, chargeId),
+        ]);
+        const granted =
+          ((results[0] as { meta?: { changes?: number } }).meta?.changes ??
+            0) === 1;
+        return { granted };
+      },
+      catch: (error) =>
+        error instanceof NotFoundError
+          ? error
+          : new DatabaseError("claimGiftCharge", error),
+    });
   }
 
   private toUser(row: UserDbRow): typeof User.Type {
