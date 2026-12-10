@@ -151,37 +151,29 @@ export class NotificationRepository {
   > {
     return Effect.tryPromise({
       try: async () => {
-        const pending = await this.db
+        const row = await this.db
           .prepare(
-            "SELECT COUNT(*) as c FROM notifications WHERE status = 'pending'",
+            `SELECT SUM(status = 'pending') AS pending,
+                    SUM(status = 'processing') AS processing,
+                    SUM(status = 'delivered') AS delivered,
+                    SUM(status = 'failed') AS failed,
+                    SUM(status = 'dlq') AS dlq
+             FROM notifications`,
           )
           .first();
-        const processing = await this.db
-          .prepare(
-            "SELECT COUNT(*) as c FROM notifications WHERE status = 'processing'",
-          )
-          .first();
-        const delivered = await this.db
-          .prepare(
-            "SELECT COUNT(*) as c FROM notifications WHERE status = 'delivered'",
-          )
-          .first();
-        const failed = await this.db
-          .prepare(
-            "SELECT COUNT(*) as c FROM notifications WHERE status = 'failed'",
-          )
-          .first();
-        const dlq = await this.db
-          .prepare(
-            "SELECT COUNT(*) as c FROM notifications WHERE status = 'dlq'",
-          )
-          .first();
+        const counts = (row ?? {}) as {
+          pending?: number | null;
+          processing?: number | null;
+          delivered?: number | null;
+          failed?: number | null;
+          dlq?: number | null;
+        };
         return {
-          pendingCount: Number((pending as CountRow).c ?? 0),
-          processingCount: Number((processing as CountRow).c ?? 0),
-          deliveredCount: Number((delivered as CountRow).c ?? 0),
-          failedCount: Number((failed as CountRow).c ?? 0),
-          dlqCount: Number((dlq as CountRow).c ?? 0),
+          pendingCount: Number(counts.pending ?? 0),
+          processingCount: Number(counts.processing ?? 0),
+          deliveredCount: Number(counts.delivered ?? 0),
+          failedCount: Number(counts.failed ?? 0),
+          dlqCount: Number(counts.dlq ?? 0),
         };
       },
       catch: (error) => new DatabaseError("getQueueStats", error),
@@ -221,13 +213,16 @@ export class NotificationRepository {
         const ids = (results ?? []).map((r) =>
           String((r as NotificationDbRow).id),
         );
-        for (const id of ids) {
-          await this.db
-            .prepare(
-              "UPDATE notifications SET status = 'pending', dlq_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            )
-            .bind(id)
-            .run();
+        if (ids.length > 0) {
+          await this.db.batch(
+            ids.map((id) =>
+              this.db
+                .prepare(
+                  "UPDATE notifications SET status = 'pending', dlq_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                )
+                .bind(id),
+            ),
+          );
         }
         return ids.length;
       },

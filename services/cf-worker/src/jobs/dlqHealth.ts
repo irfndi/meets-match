@@ -1,44 +1,63 @@
+import { Effect } from "effect";
 import type { Env } from "../index.js";
+import { createLogger } from "@meetsmatch/cf-shared";
+
+const log = createLogger("cf-worker.dlqHealth");
 
 const DLQ_ALERT_THRESHOLD = 100;
 
-interface CountRow {
-  c?: number;
+interface DlqCounts {
+  dlq?: number | null;
+  expired?: number | null;
 }
 
 export async function runDLQHealthCheck(env: Env): Promise<void> {
-  console.log("[dlq-health] Starting DLQ health check");
+  log.info("runDLQHealthCheck", "Starting DLQ health check");
+
+  const effect = Effect.tryPromise({
+    try: async () => {
+      const row = await env.DB.prepare(
+        `SELECT SUM(status = 'dlq') AS dlq,
+                SUM(status = 'dlq' AND dlq_at <= datetime('now', '-7 days')) AS expired
+         FROM notifications`,
+      ).first<DlqCounts>();
+      return {
+        dlqCount: Number(row?.dlq ?? 0),
+        expiredCount: Number(row?.expired ?? 0),
+      };
+    },
+    catch: (error) =>
+      error instanceof Error ? error : new Error(String(error)),
+  }).pipe(
+    Effect.tap(({ dlqCount, expiredCount }) =>
+      Effect.sync(() => {
+        log.info("runDLQHealthCheck", `DLQ count: ${dlqCount}`);
+        if (dlqCount > DLQ_ALERT_THRESHOLD) {
+          log.error(
+            "runDLQHealthCheck",
+            `ALERT: DLQ has ${dlqCount} messages (threshold: ${DLQ_ALERT_THRESHOLD})`,
+          );
+        }
+        if (expiredCount > 0) {
+          log.info(
+            "runDLQHealthCheck",
+            `${expiredCount} expired DLQ messages (>7 days)`,
+          );
+        }
+        log.info("runDLQHealthCheck", "Check complete");
+      }),
+    ),
+  );
 
   try {
-    const result = await env.DB.prepare(
-      `SELECT COUNT(*) as c FROM notifications WHERE status = 'dlq'`,
-    ).first();
-
-    const dlqCount = Number((result as CountRow | null)?.c ?? 0);
-    console.log(`[dlq-health] DLQ count: ${dlqCount}`);
-
-    if (dlqCount > DLQ_ALERT_THRESHOLD) {
-      console.error(
-        `[dlq-health] ALERT: DLQ has ${dlqCount} messages (threshold: ${DLQ_ALERT_THRESHOLD})`,
-      );
-    }
-
-    const expiredResult = await env.DB.prepare(
-      `SELECT COUNT(*) as c FROM notifications
-       WHERE status = 'dlq'
-       AND dlq_at <= datetime('now', '-7 days')`,
-    ).first();
-
-    const expiredCount = Number((expiredResult as CountRow | null)?.c ?? 0);
-    if (expiredCount > 0) {
-      console.log(
-        `[dlq-health] ${expiredCount} expired DLQ messages (>7 days)`,
-      );
-    }
-
-    console.log("[dlq-health] Check complete");
+    await Effect.runPromise(effect);
   } catch (error) {
-    console.error("[dlq-health] Check failed:", error);
+    log.error(
+      "runDLQHealthCheck",
+      "Check failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
     throw error;
   }
 }
