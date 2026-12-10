@@ -32,6 +32,9 @@ importers:
       effect:
         specifier: 4.2.1
         version: 4.2.1
+      everystate:
+        specifier: 0.4.7
+        version: 0.4.7
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
@@ -1882,6 +1885,11 @@ packages:
     resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
     engines: {node: '>=6'}
 
+  everystate@0.4.7:
+    resolution: {integrity: sha512-BEjcBxHysOQwt80Yw7QktdirU58KsztyOTr6c2jKKe7Qgy9bkYAS2V1vSdI5yMlKLHmRFrUvl6+Csto42+JmWg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
@@ -3611,6 +3619,8 @@ snapshots:
       '@types/estree': 1.0.9
 
   event-target-shim@5.0.1: {}
+
+  everystate@0.4.7: {}
 
   expect-type@1.4.0: {}
 
