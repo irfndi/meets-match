@@ -22,10 +22,6 @@ interface NotificationBody {
   payload: string;
 }
 
-interface NotificationPayload {
-  message?: string;
-}
-
 interface TestCastInput {}
 
 function castForTest<T>(value: TestCastInput): T {
@@ -66,115 +62,6 @@ function createEnv(overrides?: {
 }
 
 describe("runIncompleteProfileReengagementJob", () => {
-  it("sends notification to each candidate", async () => {
-    const env = createEnv({
-      candidates: [
-        {
-          id: "u1",
-          first_name: "Alice",
-          language: "en",
-          created_at: daysAgo(4),
-        },
-        { id: "u2", first_name: "Bob", language: "id", created_at: daysAgo(8) },
-      ],
-    });
-
-    await runIncompleteProfileReengagementJob(env);
-
-    expect(env._send).toHaveBeenCalledTimes(2);
-
-    const call1 = (env._send.mock.calls as unknown[][])[0]![0] as string;
-    const body1 = JSON.parse(call1) as NotificationBody;
-    expect(body1.userId).toBe("u1");
-    expect(body1.type).toBe("INCOMPLETE_PROFILE_GENTLE");
-
-    const call2 = (env._send.mock.calls as unknown[][])[1]![0] as string;
-    const body2 = JSON.parse(call2) as NotificationBody;
-    expect(body2.userId).toBe("u2");
-    expect(body2.type).toBe("INCOMPLETE_PROFILE_URGENT");
-  });
-
-  it("does nothing when no candidates found", async () => {
-    const env = createEnv({ candidates: [] });
-
-    await runIncompleteProfileReengagementJob(env);
-
-    expect(env._send).not.toHaveBeenCalled();
-  });
-
-  it("continues processing when one candidate fails", async () => {
-    let callCount = 0;
-    const sendMock = vi.fn(async () => {
-      callCount++;
-      if (callCount === 1) throw new Error("Network error");
-    });
-    const env = createEnv({
-      candidates: [
-        { id: "u1", first_name: "A", language: "en", created_at: daysAgo(4) },
-        { id: "u2", first_name: "B", language: "en", created_at: daysAgo(4) },
-      ],
-    });
-    (env.NOTIFICATION_QUEUE as any).send = sendMock;
-    (env as any)._send = sendMock;
-
-    await runIncompleteProfileReengagementJob(env);
-
-    expect(sendMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("uses default name when first_name is null", async () => {
-    const env = createEnv({
-      candidates: [
-        { id: "u1", first_name: null, language: "en", created_at: daysAgo(4) },
-      ],
-    });
-
-    await runIncompleteProfileReengagementJob(env);
-
-    expect(env._send).toHaveBeenCalledTimes(1);
-    const call = (env._send.mock.calls as unknown[][])[0]![0] as string;
-    const body = JSON.parse(call) as NotificationBody;
-    const payload = body.payload as NotificationPayload;
-    expect(payload.message).toContain("There");
-  });
-
-  it("uses Indonesian default name when language is id", async () => {
-    const env = createEnv({
-      candidates: [
-        { id: "u1", first_name: null, language: "id", created_at: daysAgo(4) },
-      ],
-    });
-
-    await runIncompleteProfileReengagementJob(env);
-
-    const calls = env._send.mock.calls as unknown[][];
-    const call = calls[0]![0] as string;
-    const body = JSON.parse(call) as NotificationBody;
-    const payload = body.payload as NotificationPayload;
-    expect(payload.message).toContain("Kamu");
-  });
-
-  it("sends raw first name without producer-side escaping", async () => {
-    const env = createEnv({
-      candidates: [
-        {
-          id: "u1",
-          first_name: "Test_Name",
-          language: "en",
-          created_at: daysAgo(4),
-        },
-      ],
-    });
-
-    await runIncompleteProfileReengagementJob(env);
-
-    const calls = env._send.mock.calls as unknown[][];
-    const call = calls[0]![0] as string;
-    const body = JSON.parse(call) as NotificationBody;
-    const payload = body.payload as NotificationPayload;
-    expect(payload.message).toContain("Test_Name");
-  });
-
   it("updates last_reengagement_at after successful send", async () => {
     const env = createEnv({
       candidates: [

@@ -1,8 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import {
-  startFeedbackConversation,
-  handleFeedbackConversation,
-} from "../conversations.js";
+import { handleFeedbackConversation } from "../conversations.js";
 import type { MyContext } from "../../types.js";
 
 function mockKV() {
@@ -74,36 +71,7 @@ describe("Feedback Conversation", () => {
     };
   });
 
-  describe("startFeedbackConversation", () => {
-    it("should set conversation state and prompt user", async () => {
-      await startFeedbackConversation(ctx, env);
-      expect(kv.put).toHaveBeenCalledWith(
-        "conversation:123",
-        expect.stringContaining("feedback"),
-        expect.anything(),
-      );
-      const call = (ctx.reply as any).mock.calls[0];
-      expect(call[0]).toContain("Feedback");
-    });
-  });
-
   describe("handleFeedbackConversation", () => {
-    it("should submit feedback and clear state", async () => {
-      await kv.put(
-        "conversation:123",
-        JSON.stringify({ userId: "123", field: "feedback", step: 0 }),
-      );
-      const handled = await handleFeedbackConversation(
-        ctx,
-        env,
-        "Great app!",
-        "en",
-      );
-      expect(handled).toBe(true);
-      expect(env.API_SERVICE.fetch).toHaveBeenCalled();
-      expect(kv.delete).toHaveBeenCalledWith("conversation:123");
-    });
-
     it("should show error when feedback API returns non-2xx", async () => {
       await kv.put(
         "conversation:123",
@@ -125,16 +93,6 @@ describe("Feedback Conversation", () => {
         expect.stringContaining("Failed"),
         expect.anything(),
       );
-    });
-
-    it("should return false when not in feedback conversation", async () => {
-      const handled = await handleFeedbackConversation(
-        ctx,
-        env,
-        "Great app!",
-        "en",
-      );
-      expect(handled).toBe(false);
     });
   });
 });

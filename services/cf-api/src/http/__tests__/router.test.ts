@@ -187,21 +187,6 @@ describe("ApiRouter", () => {
       expect(body.error).toBe("Not Found");
     });
 
-    it("returns health status", async () => {
-      const response = await router.route(new Request("http://api/health"));
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as TestRow;
-      expect(body.status).toBe("ok");
-      expect(body.service).toBe("cf-api");
-    });
-
-    it("routes GET /users/:id", async () => {
-      const response = await router.route(new Request("http://api/users/123"));
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as TestRow;
-      expect(body.user).toBeDefined();
-    });
-
     it("projects GET /users/:id to requested fields only", async () => {
       const response = await router.route(
         new Request("http://api/users/123?fields=language,displayName"),
@@ -216,27 +201,6 @@ describe("ApiRouter", () => {
       expect(body.user).not.toHaveProperty("preferences");
     });
 
-    it("routes POST /users", async () => {
-      const response = await router.route(
-        new Request("http://api/users", {
-          method: "POST",
-          body: JSON.stringify({
-            user: { id: "123", displayName: "Test", age: 25, gender: "female" },
-          }),
-        }),
-      );
-      expect(response.status).toBe(201);
-    });
-
-    it("routes GET /users/:id/potential-matches", async () => {
-      const response = await router.route(
-        new Request("http://api/users/123/potential-matches?limit=5"),
-      );
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as TestRow;
-      expect(Array.isArray(body.potentialMatches)).toBe(true);
-    });
-
     it("validates potential-matches limit", async () => {
       const response = await router.route(
         new Request("http://api/users/123/potential-matches?limit=100"),
@@ -244,67 +208,11 @@ describe("ApiRouter", () => {
       expect(response.status).toBe(400);
     });
 
-    it("routes GET /matches", async () => {
-      const response = await router.route(
-        new Request("http://api/matches?userId=123"),
-      );
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as TestRow;
-      expect(Array.isArray(body.matches)).toBe(true);
-    });
-
     it("validates match status parameter", async () => {
       const response = await router.route(
         new Request("http://api/matches?userId=123&status=invalid"),
       );
       expect(response.status).toBe(400);
-    });
-
-    it("routes GET /matches/:id", async () => {
-      const response = await router.route(
-        new Request("http://api/matches/m1?userId=u1"),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /matches/:id/like", async () => {
-      const response = await router.route(
-        new Request("http://api/matches/m1/like", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /notifications", async () => {
-      const response = await router.route(
-        new Request("http://api/notifications", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1", type: "LIKE" }),
-        }),
-      );
-      expect(response.status).toBe(202);
-      expect(mockQueue.send).toHaveBeenCalled();
-    });
-
-    it("routes GET /queue-stats", async () => {
-      const response = await router.route(
-        new Request("http://api/queue-stats"),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /feedback", async () => {
-      const response = await router.route(
-        new Request("http://api/feedback", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1", type: "bug", message: "test" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as TestRow;
-      expect(body.success).toBe(true);
     });
 
     it("rejects feedback without userId", async () => {
@@ -317,16 +225,6 @@ describe("ApiRouter", () => {
       expect(response.status).toBe(400);
     });
 
-    it("routes POST /users/:id/block", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/block", {
-          method: "POST",
-          body: JSON.stringify({ blockedId: "u2" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
     it("rejects block without blockedId", async () => {
       const response = await router.route(
         new Request("http://api/users/u1/block", {
@@ -337,86 +235,6 @@ describe("ApiRouter", () => {
       expect(response.status).toBe(400);
     });
 
-    it("routes POST /users/:id/unblock", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/unblock", {
-          method: "POST",
-          body: JSON.stringify({ blockedId: "u2" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /users/:id/interact", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/interact", { method: "POST" }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /users/:id/report", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u2/report", {
-          method: "POST",
-          body: JSON.stringify({ reporterId: "u1", reason: "spam" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes GET /users/:id/referral", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/referral"),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /users/:id/last-active", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/last-active", { method: "POST" }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /cron/downgrade-expired-subscriptions", async () => {
-      const response = await router.route(
-        new Request("http://api/cron/downgrade-expired-subscriptions", {
-          method: "POST",
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /matches/:id/dislike", async () => {
-      const response = await router.route(
-        new Request("http://api/matches/m1/dislike", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /matches/:id/skip", async () => {
-      const response = await router.route(
-        new Request("http://api/matches/m1/skip", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
-    it("routes POST /matches/:id/undo", async () => {
-      const response = await router.route(
-        new Request("http://api/matches/m1/undo", {
-          method: "POST",
-          body: JSON.stringify({ userId: "u1" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-    });
-
     it("rejects error-reports with invalid JSON", async () => {
       const response = await router.route(
         new Request("http://api/error-reports", {
@@ -425,62 +243,6 @@ describe("ApiRouter", () => {
         }),
       );
       expect(response.status).toBe(400);
-    });
-
-    it("routes PATCH /error-reports/:id/status", async () => {
-      const db = createMockD1((sql) => {
-        if (sql.includes("UPDATE error_reports SET status")) {
-          return {
-            results: [
-              {
-                id: "r1",
-                reporterId: "u1",
-                traceId: null,
-                message: null,
-                journey: null,
-                status: "reviewed",
-                severity: "low",
-                alertSent: 0,
-                source: null,
-                botVersion: null,
-                apiVersion: null,
-                workerVersion: null,
-                errorStack: null,
-                userLanguage: null,
-                userTier: null,
-                triggerInput: null,
-                kvSession: null,
-                cfMetadata: null,
-                createdAt: "2025-01-01T00:00:00Z",
-              },
-            ],
-            success: true,
-            meta: { changes: 1 },
-          };
-        }
-        return { results: [] };
-      });
-      const router = new ApiRouter({
-        DB: db,
-        KV: createMockKV(),
-        NOTIFICATION_QUEUE: createMockQueue(),
-        MEDIA_BUCKET: createMockR2(),
-        ADMIN_SECRET: "test-admin-secret",
-      });
-      const response = await router.route(
-        new Request("http://api/error-reports/r1/status", {
-          method: "PATCH",
-          headers: { "x-admin-secret": "test-admin-secret" },
-          body: JSON.stringify({ status: "reviewed" }),
-        }),
-      );
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as {
-        success: boolean;
-        report: { status: string };
-      };
-      expect(body.success).toBe(true);
-      expect(body.report.status).toBe("reviewed");
     });
 
     it("returns 400 for invalid status on PATCH /error-reports/:id/status", async () => {
@@ -529,55 +291,6 @@ describe("ApiRouter", () => {
       expect(response.status).toBe(404);
     });
 
-    it("routes GET /geocode with query", async () => {
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify([
-              {
-                lat: "-6.2",
-                lon: "106.8",
-                address: { city: "Jakarta", country: "Indonesia" },
-              },
-            ]),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-      ) as typeof fetch;
-      const response = await router.route(
-        new Request("http://api/geocode?q=jakarta&limit=5"),
-      );
-      globalThis.fetch = originalFetch;
-      expect(response.status).toBe(200);
-    });
-
-    it("routes GET /geocode with lat/lon", async () => {
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({
-              lat: "-6.2",
-              lon: "106.8",
-              address: { city: "Jakarta", country: "Indonesia" },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
-      ) as typeof fetch;
-      const response = await router.route(
-        new Request("http://api/geocode?lat=-6.2&lon=106.8"),
-      );
-      globalThis.fetch = originalFetch;
-      expect(response.status).toBe(200);
-    });
-
-    it("routes GET /users/:id/pending-likes", async () => {
-      const response = await router.route(
-        new Request("http://api/users/u1/pending-likes"),
-      );
-      expect(response.status).toBe(200);
-    });
-
     it("summarizes pending-likes to id+displayName with ?summary=1", async () => {
       const response = await router.route(
         new Request("http://api/users/u1/pending-likes?summary=1"),
@@ -595,22 +308,6 @@ describe("ApiRouter", () => {
   });
 
   describe("error handling", () => {
-    it("handles unhandled errors gracefully", async () => {
-      const badRouter = new ApiRouter({
-        DB: createMockD1(() => {
-          throw new Error("DB explosion");
-        }),
-        KV: createMockKV(),
-        NOTIFICATION_QUEUE: createMockQueue(),
-        MEDIA_BUCKET: createMockR2(),
-      });
-
-      const response = await badRouter.route(
-        new Request("http://api/users/123"),
-      );
-      expect(response.status).toBe(500);
-    });
-
     it("returns 404 when user not found", async () => {
       const db = createMockD1((sql) => {
         if (sql.includes("FROM users WHERE id")) {

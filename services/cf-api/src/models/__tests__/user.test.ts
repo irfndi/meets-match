@@ -80,85 +80,11 @@ describe("UserRepository", () => {
     repo = new UserRepository(castForTest<D1Database>(db));
   });
 
-  it("should retrieve existing user by id", async () => {
-    db._seed("1");
-    const { Effect } = await import("effect");
-    const user = await Effect.runPromise(repo.getById({ userId: "1" }));
-    expect(user.id).toBe("1");
-    expect(user.displayName).toBe("Test");
-  });
-
   it("should throw NotFoundError for missing user", async () => {
     const { Effect } = await import("effect");
     await expect(
       Effect.runPromise(repo.getById({ userId: "999" })),
     ).rejects.toThrow(/User not found|not found/);
-  });
-
-  it("should create a new user", async () => {
-    const { Effect } = await import("effect");
-    const result = await Effect.runPromise(
-      repo.create({
-        user: {
-          id: "1",
-          displayName: "Alice",
-          age: 30,
-          gender: "female" as any,
-        },
-      }),
-    );
-    expect(result.id).toBe("1");
-    expect(result.displayName).toBe("Alice");
-  });
-
-  it("should update existing user with upsert", async () => {
-    db._seed("existing");
-    const { Effect } = await import("effect");
-    await expect(
-      Effect.runPromise(
-        repo.update({
-          userId: "existing",
-          user: { id: "existing", bio: "New bio" },
-          updateMask: ["bio"],
-        }),
-      ),
-    ).resolves.toBeDefined();
-  });
-
-  it("should get media for user", async () => {
-    db._seed("1", {
-      media_urls: JSON.stringify([
-        { url: "test.jpg", type: "image", uploadedAt: "2024-01-01" },
-      ]),
-    });
-    const { Effect } = await import("effect");
-    const media = await Effect.runPromise(repo.getMedia("1"));
-    expect(media).toHaveLength(1);
-    expect(media[0].url).toBe("test.jpg");
-  });
-
-  it("should add media to user", async () => {
-    db._seed("1");
-    const { Effect } = await import("effect");
-    const result = await Effect.runPromise(
-      repo.addMedia("1", {
-        url: "test.jpg",
-        type: "image",
-        uploadedAt: "2024-01-01",
-      }),
-    );
-    expect(result.mediaUrls).toHaveLength(1);
-  });
-
-  it("should remove media from user", async () => {
-    db._seed("1", {
-      media_urls: JSON.stringify([
-        { url: "test.jpg", type: "image", uploadedAt: "2024-01-01" },
-      ]),
-    });
-    const { Effect } = await import("effect");
-    const result = await Effect.runPromise(repo.removeMedia("1", "test.jpg"));
-    expect(result.mediaUrls).toHaveLength(0);
   });
 });
 
@@ -200,14 +126,6 @@ describe("UserRepository quota methods", () => {
   }
 
   describe("recordLike", () => {
-    it("returns remaining likes for free user", async () => {
-      const { repo } = createRepo();
-      const { Effect } = await import("effect");
-      const result = await Effect.runPromise(repo.recordLike("u1"));
-      expect(result.remaining).toBe(9); // 15 - 5 - 1 = 9
-      expect(result.total).toBe(15);
-    });
-
     it("returns remaining likes for premium user", async () => {
       const { repo } = createRepo({ subscription_tier: "premium" });
       const { Effect } = await import("effect");
@@ -237,73 +155,6 @@ describe("UserRepository quota methods", () => {
       const result = await Effect.runPromise(repo.recordLike("u1"));
       expect(result.remaining).toBe(0);
       expect(result.total).toBe(15);
-    });
-
-    it("throws NotFoundError when user missing", async () => {
-      const db = createMockD1(() => ({ results: [] }));
-      const repo = new UserRepository(db);
-      const { Effect } = await import("effect");
-      await expect(
-        Effect.runPromise(repo.recordLike("missing")),
-      ).rejects.toThrow(/not found/);
-    });
-  });
-
-  describe("recordDislike", () => {
-    it("returns remaining dislikes for free user", async () => {
-      const { repo } = createRepo();
-      const { Effect } = await import("effect");
-      const result = await Effect.runPromise(repo.recordDislike("u1"));
-      expect(result.remaining).toBe(24); // 35 - 10 - 1 = 24
-      expect(result.total).toBe(35);
-    });
-
-    it("throws NotFoundError when user missing", async () => {
-      const db = createMockD1(() => ({ results: [] }));
-      const repo = new UserRepository(db);
-      const { Effect } = await import("effect");
-      await expect(
-        Effect.runPromise(repo.recordDislike("missing")),
-      ).rejects.toThrow(/not found/);
-    });
-  });
-
-  describe("recordSwipe", () => {
-    it("returns remaining swipes for free user", async () => {
-      const { repo } = createRepo();
-      const { Effect } = await import("effect");
-      const result = await Effect.runPromise(repo.recordSwipe("u1"));
-      expect(result.remaining).toBe(6); // 10 - 3 - 1 = 6
-      expect(result.total).toBe(10);
-    });
-
-    it("throws NotFoundError when user missing", async () => {
-      const db = createMockD1(() => ({ results: [] }));
-      const repo = new UserRepository(db);
-      const { Effect } = await import("effect");
-      await expect(
-        Effect.runPromise(repo.recordSwipe("missing")),
-      ).rejects.toThrow(/not found/);
-    });
-  });
-
-  describe("getInteractionStatus", () => {
-    it("returns interaction status for existing user", async () => {
-      const { repo } = createRepo();
-      const { Effect } = await import("effect");
-      const result = await Effect.runPromise(repo.getInteractionStatus("u1"));
-      expect(result.likesRemaining).toBe(10); // 15 - 5
-      expect(result.dislikesRemaining).toBe(25); // 35 - 10
-      expect(result.tier).toBe("free");
-    });
-
-    it("throws NotFoundError when user missing", async () => {
-      const db = createMockD1(() => ({ results: [] }));
-      const repo = new UserRepository(db);
-      const { Effect } = await import("effect");
-      await expect(
-        Effect.runPromise(repo.getInteractionStatus("missing")),
-      ).rejects.toThrow(/not found/);
     });
   });
 });

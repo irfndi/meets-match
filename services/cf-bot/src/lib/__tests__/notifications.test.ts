@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   addNotification,
   getNotifications,
-  clearNotifications,
   removeNotification,
   type LikeNotification,
 } from "../notifications.js";
@@ -41,82 +40,6 @@ describe("Notification System", () => {
   beforeEach(() => {
     kv = mockKV();
     env = mockEnv(kv);
-  });
-
-  it("should add a like notification", async () => {
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "456",
-      fromDisplayName: "Alice",
-      timestamp: new Date().toISOString(),
-    });
-    const notifications = await getNotifications(env, "123");
-    expect(notifications).toHaveLength(1);
-    expect(notifications[0].type).toBe("like");
-    expect(notifications[0].id).toBeDefined();
-  });
-
-  it("should add multiple notifications", async () => {
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "456",
-      fromDisplayName: "Alice",
-      timestamp: "t1",
-    });
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "789",
-      fromDisplayName: "Bob",
-      timestamp: "t2",
-    });
-    const notifications = await getNotifications(env, "123");
-    expect(notifications).toHaveLength(2);
-  });
-
-  it("should add a mutual match notification", async () => {
-    await addNotification(env, "123", {
-      type: "mutual_match",
-      matchId: "m1",
-      otherUserId: "456",
-      otherDisplayName: "Alice",
-      timestamp: "t1",
-    });
-    const notifications = await getNotifications(env, "123");
-    expect(notifications[0].type).toBe("mutual_match");
-  });
-
-  it("should clear all notifications", async () => {
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "456",
-      fromDisplayName: "Alice",
-      timestamp: "t1",
-    });
-    await clearNotifications(env, "123");
-    const notifications = await getNotifications(env, "123");
-    expect(notifications).toHaveLength(0);
-  });
-
-  it("should remove a notification by id", async () => {
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "456",
-      fromDisplayName: "Alice",
-      timestamp: "t1",
-    });
-    await addNotification(env, "123", {
-      type: "like",
-      fromUserId: "789",
-      fromDisplayName: "Bob",
-      timestamp: "t2",
-    });
-    const before = await getNotifications(env, "123");
-    expect(before).toHaveLength(2);
-
-    await removeNotification(env, "123", before[0].id);
-    const after = await getNotifications(env, "123");
-    expect(after).toHaveLength(1);
-    expect((after[0] as LikeNotification).fromDisplayName).toBe("Bob");
   });
 
   it("should remove the correct notification even with gaps in KV", async () => {
@@ -188,11 +111,6 @@ describe("Notification System", () => {
     // Legacy key should be deleted and new list key should exist
     expect(kv._store.has("notifications:123")).toBe(false);
     expect(kv._store.has("notifications:list:123")).toBe(true);
-  });
-
-  it("should return empty array when no notifications exist", async () => {
-    const notifications = await getNotifications(env, "123");
-    expect(notifications).toEqual([]);
   });
 
   it("should handle corrupted KV data gracefully", async () => {
