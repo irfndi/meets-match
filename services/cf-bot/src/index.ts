@@ -110,7 +110,7 @@ const SendNotificationBodySchema = Schema.Struct({
 // webhook because a fresh Bot is created per request. The bot identity
 // never changes for a given token within an isolate, so cache the
 // getMe promise and assign it via the botInfo setter instead.
-type BotInfo = import("@grammyjs/types").UserFromGetMe;
+type BotInfo = import("@grammyjs/types").BotFullInfo;
 let botInfoCache: { token: string; promise: Promise<BotInfo> } | null = null;
 
 async function initBotCached(
