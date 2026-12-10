@@ -524,15 +524,9 @@ describe("ApiRouter extended routes", () => {
               results: [{ referral_code: "MYCODE", referred_by: null }],
             };
           }
-          if (
-            sql.includes(
-              "SELECT id, referral_count, referral_bonus_swipes FROM users WHERE referral_code",
-            )
-          ) {
+          if (sql.includes("SELECT id FROM users WHERE referral_code")) {
             return {
-              results: [
-                { id: "ref1", referral_count: 2, referral_bonus_swipes: 5 },
-              ],
+              results: [{ id: "ref1" }],
             };
           }
           return { results: [], success: true, meta: {} };

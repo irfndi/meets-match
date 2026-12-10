@@ -97,34 +97,6 @@ const MEN_AND_WOMEN_LABEL: GenderLabel = {
   singular: "person",
 };
 
-/** Generate a believable "marketing" count from the real DB count.
- *  Small communities get inflated numbers; large ones stay roughly truthful.
- */
-function getMarketingCount(realCount: number): number {
-  if (realCount < 3) {
-    return Math.floor(Math.random() * 80) + 21; // 21–100
-  }
-  if (realCount < 10) {
-    return Math.floor(Math.random() * 150) + 50; // 50–199
-  }
-  if (realCount < 50) {
-    return (
-      Math.floor(realCount * (2 + Math.random() * 2)) +
-      Math.floor(Math.random() * 30)
-    );
-  }
-  if (realCount < 200) {
-    return (
-      Math.floor(realCount * (1.5 + Math.random())) +
-      Math.floor(Math.random() * 50)
-    );
-  }
-  if (realCount < 1000) {
-    return realCount + Math.floor(Math.random() * 200);
-  }
-  return Math.ceil(realCount / 100) * 100;
-}
-
 function extractCity(locationJson: string | null): string | null {
   if (!locationJson) return null;
   try {
@@ -461,7 +433,8 @@ function processCandidate(
     const nearbyCount = yield* Effect.promise(() =>
       countNearbyUsers(env.DB, id, gender, parsedPrefs),
     );
-    const marketingCount = getMarketingCount(nearbyCount);
+    // Truthful counts only — inflated numbers destroyed trust when users opened the app.
+    const marketingCount = nearbyCount;
     const genderLabel = getGenderLabel(gender, parsedPrefs);
     const name = firstName;
     const city = extractCity(user.location ? String(user.location) : null);

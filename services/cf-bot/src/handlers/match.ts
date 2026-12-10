@@ -792,14 +792,29 @@ export const matchCommand = async (ctx: MyContext, env: Env): Promise<void> => {
         ? { latitude: Number(userLat), longitude: Number(userLon) }
         : undefined;
 
-    // Store queue and show first match only
+    // Store queue and show first match only. Lazily mint the referral
+    // code for legacy users who predated code-at-creation (the prompt
+    // previously rendered a literal "N/A" for them).
+    let referralCode = user.referralCode as string | undefined;
+    if (!referralCode) {
+      try {
+        referralCode = (
+          await new ApiServiceClient(
+            env.API_SERVICE,
+            env.API_SECRET,
+          ).getReferralCode(userId)
+        ).code;
+      } catch {
+        referralCode = undefined;
+      }
+    }
     await setMatchQueue(env.KV, userId, {
       matches: users,
       index: 0,
       tier,
       relaxed,
       myLocation,
-      referralCode: (user.referralCode as string | undefined) ?? undefined,
+      referralCode,
     });
     await showNextMatch(ctx, env, userId, lang);
   } catch (error) {

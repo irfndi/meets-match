@@ -41,6 +41,7 @@ interface UserDbRow {
   referred_by?: string | null;
   referral_count?: number | null;
   referral_bonus_swipes?: number | null;
+  referral_bonus_granted?: number | null;
   dm_credits?: number | null;
   hidden_from_matches?: number | null;
   media_deleted_at?: string | null;
@@ -126,10 +127,25 @@ export class UserRepository {
         if (existing) {
           return user;
         }
+        // Mint a referral code at creation so every user is shareable
+        // from minute one (previously codes only existed after opening
+        // the referral screen, and the in-queue prompt showed "N/A").
+        let referralCode: string | null = null;
+        for (let attempt = 0; attempt < 5 && !referralCode; attempt++) {
+          const candidate = Math.random()
+            .toString(36)
+            .substring(2, 8)
+            .toUpperCase();
+          const clash = await this.db
+            .prepare("SELECT id FROM users WHERE referral_code = ?")
+            .bind(candidate)
+            .first();
+          if (!clash) referralCode = candidate;
+        }
         await this.db
           .prepare(
-            `INSERT INTO users (id, username, first_name, last_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_sleeping, is_profile_complete, phone_number, language, last_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO users (id, username, first_name, last_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_sleeping, is_profile_complete, phone_number, language, last_active, referral_code)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             user.id,
@@ -150,6 +166,7 @@ export class UserRepository {
             user.phoneNumber ?? null,
             user.language ?? "en",
             user.lastActive ?? new Date().toISOString(),
+            referralCode,
           )
           .run();
         return user;
@@ -327,6 +344,33 @@ export class UserRepository {
 
         if (!result) {
           throw new NotFoundError("User", req.userId);
+        }
+
+        // Grant the deferred referral bonus exactly once when the
+        // referred user reaches profile-complete (see applyReferral).
+        const resultRow = result as UserDbRow;
+        if (
+          Number(resultRow.is_profile_complete ?? 0) === 1 &&
+          resultRow.referred_by &&
+          Number(resultRow.referral_bonus_granted ?? 0) === 0
+        ) {
+          const granted = await this.db
+            .prepare(
+              "UPDATE users SET referral_bonus_swipes = referral_bonus_swipes + 5, referral_bonus_granted = 1 WHERE id = ? AND referral_bonus_granted = 0",
+            )
+            .bind(req.userId)
+            .run();
+          if (
+            ((granted as { meta?: { changes?: number } }).meta?.changes ??
+              0) === 1
+          ) {
+            await this.db
+              .prepare(
+                "UPDATE users SET referral_count = referral_count + 1, referral_bonus_swipes = referral_bonus_swipes + 5 WHERE id = ?",
+              )
+              .bind(String(resultRow.referred_by))
+              .run();
+          }
         }
 
         return this.toUser(result);
@@ -740,40 +784,26 @@ export class UserRepository {
           };
 
         const referrerRow = await this.db
-          .prepare(
-            "SELECT id, referral_count, referral_bonus_swipes FROM users WHERE referral_code = ?",
-          )
+          .prepare("SELECT id FROM users WHERE referral_code = ?")
           .bind(code)
           .first();
         if (!referrerRow)
           return { success: false, message: "Referral code not found." };
 
         const referrerId = String((referrerRow as UserDbRow).id);
-        const referrerCount = Number(
-          (referrerRow as UserDbRow).referral_count ?? 0,
-        );
-        const _referrerBonus = Number(
-          (referrerRow as UserDbRow).referral_bonus_swipes ?? 0,
-        );
 
-        // Give both users +5 bonus swipes
+        // Record the referral only — the +5 bonuses are granted when
+        // this user completes their profile (see update()), matching
+        // the user-facing copy and preventing bare-account farming.
         await this.db
-          .prepare(
-            "UPDATE users SET referred_by = ?, referral_bonus_swipes = referral_bonus_swipes + 5 WHERE id = ?",
-          )
+          .prepare("UPDATE users SET referred_by = ? WHERE id = ?")
           .bind(referrerId, userId)
-          .run();
-        await this.db
-          .prepare(
-            "UPDATE users SET referral_count = ?, referral_bonus_swipes = referral_bonus_swipes + 5 WHERE id = ?",
-          )
-          .bind(referrerCount + 1, referrerId)
           .run();
 
         return {
           success: true,
           message:
-            "Referral applied! You and your friend both received +5 bonus swipes.",
+            "Referral applied! Complete your profile and you'll both get +5 bonus likes & dislikes.",
         };
       },
       catch: (error) =>

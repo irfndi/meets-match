@@ -411,15 +411,9 @@ describe("UserRepository applyReferral", () => {
       ) {
         return { results: [{ referral_code: "MYCODE", referred_by: null }] };
       }
-      if (
-        sql.includes(
-          "SELECT id, referral_count, referral_bonus_swipes FROM users WHERE referral_code =",
-        )
-      ) {
+      if (sql.includes("SELECT id FROM users WHERE referral_code =")) {
         return {
-          results: [
-            { id: "ref1", referral_count: 2, referral_bonus_swipes: 5 },
-          ],
+          results: [{ id: "ref1" }],
         };
       }
       return { results: [], success: true };
@@ -427,7 +421,7 @@ describe("UserRepository applyReferral", () => {
     const repo = new UserRepository(db);
     const result = await runEffect(repo.applyReferral("u1", "XYZ456"));
     expect(result.success).toBe(true);
-    expect(result.message).toContain("+5 bonus swipes");
+    expect(result.message).toContain("Complete your profile");
   });
 
   it("throws NotFoundError when self user does not exist", async () => {
