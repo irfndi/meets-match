@@ -250,7 +250,7 @@ describe("ApiRouter extended routes", () => {
           }
           if (
             sql.includes(
-              "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+              "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
             )
           ) {
             return { results: [{ subscription_tier: "free", dm_credits: 5 }] };

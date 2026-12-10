@@ -190,23 +190,30 @@ export class ApiServiceClient implements IUserService {
     );
   }
 
-  async getDMStatus(
-    userId: string,
-  ): Promise<{ canSendDM: boolean; tier: string; dmCredits: number }> {
+  async getDMStatus(userId: string): Promise<{
+    canSendDM: boolean;
+    tier: string;
+    dmCredits: number;
+    dmBypassRemaining?: number;
+  }> {
     return this.request<{
       canSendDM: boolean;
       tier: string;
       dmCredits: number;
+      dmBypassRemaining?: number;
     }>(`/users/${userId}/dm-status`, { method: "GET" });
   }
 
-  async sendDM(
-    userId: string,
-  ): Promise<{ success: boolean; dmCredits: number }> {
-    return this.request<{ success: boolean; dmCredits: number }>(
-      `/users/${userId}/send-dm`,
-      { method: "POST" },
-    );
+  async sendDM(userId: string): Promise<{
+    success: boolean;
+    dmCredits: number;
+    dmBypassRemaining?: number;
+  }> {
+    return this.request<{
+      success: boolean;
+      dmCredits: number;
+      dmBypassRemaining?: number;
+    }>(`/users/${userId}/send-dm`, { method: "POST" });
   }
 
   async purchaseDMCredits(

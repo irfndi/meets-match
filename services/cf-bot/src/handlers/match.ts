@@ -265,7 +265,6 @@ const MATCH_QUEUE_TTL = 600; // 10 minutes
 const LAST_ACTION_TTL = 3600; // 1 hour
 const ACTION_LOCK_TTL = 60; // 60 seconds — prevent double-processing (KV min TTL)
 const DM_BYPASS_LIMIT = 100;
-const DM_BYPASS_TTL = 86400; // 24 hours
 
 interface MatchQueue {
   matches: readonly MatchCandidate[];
@@ -402,53 +401,7 @@ export async function releaseActionLock(
 
 // --- Premium+ DM Bypass tracking ---
 
-export interface DMBypassStatus {
-  used: number;
-  resetAt: string;
-}
-
-export async function getDMBypassStatus(
-  kv: KVNamespace,
-  userId: string,
-): Promise<DMBypassStatus> {
-  const value = await kv.get(`dm_bypass:${userId}`);
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD in UTC
-  if (value) {
-    try {
-      const parsed = JSON.parse(value) as DMBypassStatus;
-      if (parsed.resetAt < today) {
-        return { used: 0, resetAt: today };
-      }
-      return parsed;
-    } catch {
-      // corrupted data, reset
-    }
-  }
-  return { used: 0, resetAt: today };
-}
-
-export async function useDMBypass(
-  kv: KVNamespace,
-  userId: string,
-): Promise<{ used: number; remaining: number }> {
-  // Note: KV is eventually consistent; this read-modify-write can race.
-  // We mitigate by capping at the limit and relying on idempotency keys
-  // in the downstream API for critical operations.
-  const status = await getDMBypassStatus(kv, userId);
-  if (status.used >= DM_BYPASS_LIMIT) {
-    return { used: status.used, remaining: 0 };
-  }
-  status.used++;
-  await kv.put(`dm_bypass:${userId}`, JSON.stringify(status), {
-    expirationTtl: DM_BYPASS_TTL,
-  });
-  return {
-    used: status.used,
-    remaining: Math.max(0, DM_BYPASS_LIMIT - status.used),
-  };
-}
-
-function buildMatchCardKeyboard(
+export function buildMatchCardKeyboard(
   targetUserId: string,
   tier: string,
   lang: Language,
@@ -1135,16 +1088,11 @@ async function handleSendDM(ctx: MyContext, env: Env, targetUserId: string) {
     const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
     const dmStatus = await client.getDMStatus(userId);
 
-    // Premium+: 100 DM bypass per day
-    let bypassRemaining: number | undefined;
-    if (dmStatus.tier === "premium_plus") {
-      const bypassStatus = await getDMBypassStatus(env.KV, userId);
-      bypassRemaining = Math.max(0, DM_BYPASS_LIMIT - bypassStatus.used);
-    }
+    // Premium+ DM bypass (100/day) is enforced server-side in D1;
+    // dmStatus already encodes bypass/credit availability.
+    let bypassRemaining: number | undefined = dmStatus.dmBypassRemaining;
 
-    const canSend =
-      dmStatus.canSendDM &&
-      (dmStatus.tier !== "premium_plus" || (bypassRemaining ?? 0) > 0);
+    const canSend = dmStatus.canSendDM;
 
     if (!canSend) {
       try {
@@ -1182,13 +1130,10 @@ async function handleSendDM(ctx: MyContext, env: Env, targetUserId: string) {
     const chatLink = buildChatLink(otherUser);
     const name = otherUser.displayName ?? "Someone";
 
-    // Use bypass for Premium+
-    if (dmStatus.tier === "premium_plus" && bypassRemaining !== undefined) {
-      const bypassResult = await useDMBypass(env.KV, userId);
-      bypassRemaining = bypassResult.remaining;
-    }
-
     const result = await client.sendDM(userId);
+    if (result.dmBypassRemaining !== undefined) {
+      bypassRemaining = result.dmBypassRemaining;
+    }
     if (!result.success) {
       await ctx.reply(t("dmFailed", lang), {
         reply_markup: getMainMenuKeyboard(),

@@ -14,7 +14,7 @@ interface TestRow {
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UserRepository } from "../user.js";
 import { createMockD1, runEffect } from "@meetsmatch/cf-shared/testing";
-import { ValidationError } from "@meetsmatch/cf-shared";
+import { ValidationError, NotFoundError } from "@meetsmatch/cf-shared";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -300,6 +300,72 @@ describe("UserRepository recordDislike edge cases", () => {
 // getDMStatus
 // ---------------------------------------------------------------------------
 
+describe("UserRepository getDMStatus", () => {
+  it("returns DM status for free user with credits", async () => {
+    const db = createMockD1((sql) => {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
+        )
+      ) {
+        return {
+          results: [{ subscription_tier: "free", dm_credits: 3 }],
+        };
+      }
+      return { results: [] };
+    });
+    const repo = new UserRepository(db);
+    const result = await runEffect(repo.getDMStatus("u1"));
+    expect(result.canSendDM).toBe(true);
+    expect(result.tier).toBe("free");
+    expect(result.dmCredits).toBe(3);
+  });
+
+  it("returns cannot send DM for free user with no credits", async () => {
+    const db = createMockD1((sql) => {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
+        )
+      ) {
+        return {
+          results: [{ subscription_tier: "free", dm_credits: 0 }],
+        };
+      }
+      return { results: [] };
+    });
+    const repo = new UserRepository(db);
+    const result = await runEffect(repo.getDMStatus("u1"));
+    expect(result.canSendDM).toBe(false);
+  });
+
+  it("always can send DM for premium user", async () => {
+    const db = createMockD1((sql) => {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
+        )
+      ) {
+        return {
+          results: [{ subscription_tier: "premium", dm_credits: 0 }],
+        };
+      }
+      return { results: [] };
+    });
+    const repo = new UserRepository(db);
+    const result = await runEffect(repo.getDMStatus("u1"));
+    expect(result.canSendDM).toBe(true);
+  });
+
+  it("throws NotFoundError when user missing", async () => {
+    const db = createMockD1(() => ({ results: [] }));
+    const repo = new UserRepository(db);
+    await expect(runEffect(repo.getDMStatus("nope"))).rejects.toThrow(
+      NotFoundError,
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // useDMCredit
 // ---------------------------------------------------------------------------
@@ -309,7 +375,7 @@ describe("UserRepository useDMCredit", () => {
     const db = createMockD1((sql) => {
       if (
         sql.includes(
-          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
         )
       ) {
         return {
@@ -328,7 +394,7 @@ describe("UserRepository useDMCredit", () => {
     const db = createMockD1((sql) => {
       if (
         sql.includes(
-          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
         )
       ) {
         return {
@@ -347,7 +413,7 @@ describe("UserRepository useDMCredit", () => {
     const db = createMockD1((sql) => {
       if (
         sql.includes(
-          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+          "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used",
         )
       ) {
         return {

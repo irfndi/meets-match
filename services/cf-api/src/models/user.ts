@@ -42,6 +42,8 @@ interface UserDbRow {
   referral_count?: number | null;
   referral_bonus_swipes?: number | null;
   referral_bonus_granted?: number | null;
+  daily_dm_bypass_used?: number | null;
+  daily_dm_bypass_reset_at?: string | null;
   dm_credits?: number | null;
   hidden_from_matches?: number | null;
   media_deleted_at?: string | null;
@@ -74,6 +76,23 @@ import {
   DatabaseError,
   ValidationError,
 } from "@meetsmatch/cf-shared";
+
+export const DM_BYPASS_DAILY_LIMIT = 100;
+
+function startOfTodayIso(): string {
+  const now = new Date();
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).toISOString();
+}
+
+function effectiveBypassUsed(row: UserDbRow): number {
+  const resetAt = String(row.daily_dm_bypass_reset_at ?? "");
+  if (!resetAt || resetAt < startOfTodayIso()) return 0;
+  return Number(row.daily_dm_bypass_used ?? 0);
+}
 
 export class UserRepository {
   constructor(private readonly db: D1Database) {}
@@ -819,10 +838,13 @@ export class UserRepository {
     });
   }
 
-  getDMStatus(
-    userId: string,
-  ): Effect.Effect<
-    { canSendDM: boolean; tier: string; dmCredits: number },
+  getDMStatus(userId: string): Effect.Effect<
+    {
+      canSendDM: boolean;
+      tier: string;
+      dmCredits: number;
+      dmBypassRemaining?: number;
+    },
     DatabaseError | NotFoundError,
     never
   > {
@@ -830,16 +852,24 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used, daily_dm_bypass_reset_at FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
-        const tier = this.effectiveTier(row as UserDbRow);
-        const dmCredits = Number((row as UserDbRow).dm_credits ?? 0);
+        const dbRow = row as UserDbRow;
+        const tier = this.effectiveTier(dbRow);
+        const dmCredits = Number(dbRow.dm_credits ?? 0);
+        const dmBypassRemaining =
+          tier === "premium_plus"
+            ? Math.max(0, DM_BYPASS_DAILY_LIMIT - effectiveBypassUsed(dbRow))
+            : undefined;
         const canSendDM =
-          tier === "premium" || tier === "premium_plus" || dmCredits > 0;
-        return { canSendDM, tier, dmCredits };
+          tier === "premium" ||
+          (tier === "premium_plus" &&
+            ((dmBypassRemaining ?? 0) > 0 || dmCredits > 0)) ||
+          dmCredits > 0;
+        return { canSendDM, tier, dmCredits, dmBypassRemaining };
       },
       catch: (error) =>
         error instanceof NotFoundError
@@ -851,7 +881,7 @@ export class UserRepository {
   useDMCredit(
     userId: string,
   ): Effect.Effect<
-    { success: boolean; dmCredits: number },
+    { success: boolean; dmCredits: number; dmBypassRemaining?: number },
     DatabaseError | NotFoundError,
     never
   > {
@@ -859,16 +889,43 @@ export class UserRepository {
       try: async () => {
         const row = await this.db
           .prepare(
-            "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users WHERE id = ?",
+            "SELECT subscription_tier, subscription_expires_at, dm_credits, daily_dm_bypass_used, daily_dm_bypass_reset_at FROM users WHERE id = ?",
           )
           .bind(userId)
           .first();
         if (!row) throw new NotFoundError("User", userId);
-        const tier = this.effectiveTier(row as UserDbRow);
-        let dmCredits = Number((row as UserDbRow).dm_credits ?? 0);
+        const dbRow = row as UserDbRow;
+        const tier = this.effectiveTier(dbRow);
+        let dmCredits = Number(dbRow.dm_credits ?? 0);
 
-        if (tier === "premium" || tier === "premium_plus") {
+        if (tier === "premium") {
           return { success: true, dmCredits };
+        }
+        if (tier === "premium_plus") {
+          const used = effectiveBypassUsed(dbRow);
+          const remaining = Math.max(0, DM_BYPASS_DAILY_LIMIT - used);
+          if (remaining > 0) {
+            await this.db
+              .prepare(
+                "UPDATE users SET daily_dm_bypass_used = ?, daily_dm_bypass_reset_at = ? WHERE id = ?",
+              )
+              .bind(used + 1, startOfTodayIso(), userId)
+              .run();
+            return {
+              success: true,
+              dmCredits,
+              dmBypassRemaining: remaining - 1,
+            };
+          }
+          if (dmCredits <= 0) {
+            return { success: false, dmCredits, dmBypassRemaining: 0 };
+          }
+          dmCredits--;
+          await this.db
+            .prepare("UPDATE users SET dm_credits = ? WHERE id = ?")
+            .bind(dmCredits, userId)
+            .run();
+          return { success: true, dmCredits, dmBypassRemaining: 0 };
         }
         if (dmCredits <= 0) {
           return { success: false, dmCredits };
