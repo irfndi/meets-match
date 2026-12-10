@@ -101,7 +101,7 @@ describe("Cron Jobs", () => {
       expect(["REENGAGEMENT_GENTLE", "REENGAGEMENT_URGENT"]).toContain(
         body.type,
       );
-      const payload = JSON.parse(body.payload);
+      const payload = body.payload;
       expect(payload.message).toBeTruthy();
       expect(payload.action).toBe("find_match");
     }

@@ -337,10 +337,10 @@ function cleanUserMedia(
         notificationId: crypto.randomUUID(),
         userId: row.id,
         type: "CLEANUP_MEDIA_DELETED",
-        payload: JSON.stringify({
+        payload: {
           message:
             "📸 Your profile photos were removed after 30 days of inactivity. Upload new photos to start matching again!",
-        }),
+        },
       }),
     );
     if (enqueueExit._tag === "Failure") {

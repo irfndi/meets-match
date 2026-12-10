@@ -274,7 +274,7 @@ function processIncompleteCandidate(
       notificationId,
       userId: id,
       type: stage.type,
-      payload: JSON.stringify(payload),
+      payload,
     }).pipe(Effect.result);
 
     if (enqueueResult._tag === "Failure") {

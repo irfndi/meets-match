@@ -386,7 +386,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     // GENTLE variant 0 starts with "Hey {name}, we miss you"
     expect(payload.message).toContain("Alice*");
   });
@@ -436,7 +436,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     expect(payload.marketingCount).toBeGreaterThanOrEqual(21);
     expect(payload.marketingCount).toBeLessThanOrEqual(100);
   });
@@ -460,7 +460,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     // URGENT stage, variant 2 ("💬 Some women from ... want to chat with you right now")
     // Since we don't fix random, just assert message has a valid string
     expect(payload.message).toBeTruthy();
@@ -485,7 +485,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     expect(payload.message).toBeTruthy();
   });
 
@@ -510,7 +510,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     expect(payload.message).toBeTruthy();
   });
 
@@ -775,7 +775,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     // GENTLE variant 0: "Hey {name}, we miss you..."
     expect(payload.message.toLowerCase()).toContain("there");
   });
@@ -803,7 +803,7 @@ describe("runReengagementJob", () => {
     await runReengagementJob(env);
     const sent = (env._send as any).mock.calls[0][0] as string;
     const body = JSON.parse(sent);
-    const payload = JSON.parse(body.payload);
+    const payload = body.payload;
     // URGENT stage, the message will have name from location if the random pick lands on a location-aware variant
     // (random is non-deterministic in tests, so just check the message is generated)
     expect(payload.message).toBeTruthy();

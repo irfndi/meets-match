@@ -61,7 +61,7 @@ describe("NotificationRepository", () => {
     it("creates a notification", async () => {
       const { repo } = createRepo();
       const result = await runEffect(
-        repo.create({ userId: "u1", type: "NEW_LIKE", payload: "hi" }),
+        repo.create({ userId: "u1", type: "NEW_LIKE", payload: { msg: "hi" } }),
       );
       expect(result.userId).toBe("u1");
       expect(result.type).toBe("NEW_LIKE");

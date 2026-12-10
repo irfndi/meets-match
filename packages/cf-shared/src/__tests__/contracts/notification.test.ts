@@ -140,7 +140,7 @@ describe("Notification Contracts", () => {
         channel: "TELEGRAM",
         title: "Match!",
         body: "You matched",
-        payload: "{}",
+        payload: {},
         scheduledAt: "2025-01-01T00:00:00Z",
       });
       expect(result.userId).toBe("u1");
@@ -240,7 +240,7 @@ describe("Notification Contracts", () => {
         type: "MUTUAL_MATCH",
         title: "Match!",
         body: "You matched",
-        payload: "{}",
+        payload: {},
       });
       expect(result.userId).toBe("u1");
       expect(result.type).toBe("MUTUAL_MATCH");

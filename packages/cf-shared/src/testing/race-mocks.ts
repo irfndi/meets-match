@@ -164,7 +164,7 @@ export function createRacingMockD1(options: {
           const id = values[0] as string;
           return store.get(id) ?? null;
         }
-        if (sql.includes("SELECT * FROM notifications WHERE id")) {
+        if (sql.includes("FROM notifications WHERE id")) {
           const id = values[0] as string;
           return store.get(id) ?? null;
         }

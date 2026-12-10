@@ -189,9 +189,9 @@ function notifyMatches(
               notificationId: crypto.randomUUID(),
               userId: matchUserId,
               type: "BIRTHDAY",
-              payload: JSON.stringify({
+              payload: {
                 message: `🎂 It's ${firstName}'s birthday today!\n\nSend them a message and make their day special! 💕`,
-              }),
+              },
             }),
           );
           if (exit._tag === "Success") {

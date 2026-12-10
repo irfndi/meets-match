@@ -62,7 +62,7 @@ export class NotificationRepository {
           type: req.type,
           channel: req.channel,
           status: "PENDING" as typeof NotificationStatus.Type,
-          payload: req.payload,
+          payload: req.payload ? JSON.stringify(req.payload) : undefined,
           retryCount: 0,
           maxRetries: 5,
           createdAt: new Date().toISOString(),
