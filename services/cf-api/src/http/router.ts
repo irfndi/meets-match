@@ -23,6 +23,7 @@ import {
   buildMediaKey,
   buildMediaPublicUrl,
   extractMediaKeyFromUrl,
+  toMatchCandidate,
 } from "@meetsmatch/cf-shared";
 import { getVersionInfo } from "../lib/version.js";
 
@@ -336,7 +337,10 @@ export class ApiRouter {
         relaxed = result.length > 0;
       }
 
-      return jsonResponse({ potentialMatches: result, relaxed });
+      return jsonResponse({
+        potentialMatches: result.map(toMatchCandidate),
+        relaxed,
+      });
     } catch (error) {
       log.error("potentialMatches", "Handler failed", undefined, error);
       return jsonResponse({ error: "Failed to get potential matches" }, 500);
