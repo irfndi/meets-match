@@ -20,11 +20,7 @@ function castForTest<T>(value: TestCastInput): T {
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UserRepository } from "../user.js";
 import { createMockD1, runEffect } from "@meetsmatch/cf-shared/testing";
-import {
-  NotFoundError,
-  DatabaseError,
-  ValidationError,
-} from "@meetsmatch/cf-shared";
+import { NotFoundError, ValidationError } from "@meetsmatch/cf-shared";
 
 // ---------------------------------------------------------------------------
 // Helpers
