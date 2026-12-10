@@ -160,6 +160,17 @@ export type GetMatchListRequest = typeof GetMatchListRequest.Type;
 export const GetMatchListResponse = Struct({
   matches: Array(Match),
 });
+
+/** Joined matches page (BR): each match with its slim other-user candidate. */
+export const GetMatchListJoinedResponse = Struct({
+  items: Array(
+    Struct({
+      match: Match,
+      other: optional(MatchCandidate),
+    }),
+  ),
+});
+export type GetMatchListJoinedResponse = typeof GetMatchListJoinedResponse.Type;
 export type GetMatchListResponse = typeof GetMatchListResponse.Type;
 
 export const GetMatchRequest = Struct({

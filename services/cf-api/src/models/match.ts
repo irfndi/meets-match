@@ -133,6 +133,51 @@ export class MatchRepository {
     });
   }
 
+  // BR: joined list for the bot matches page — one IN query for all
+  // other users instead of one full getUser round-trip (and ~1.7 kB
+  // response) per match on the client.
+  getListWithOthers(
+    req: GetMatchListRequest,
+  ): Effect.Effect<
+    Array<{ match: typeof Match.Type; other: typeof User.Type | null }>,
+    DatabaseError,
+    never
+  > {
+    return Effect.tryPromise({
+      try: async () => {
+        const matches = await Effect.runPromise(this.getList(req));
+        if (matches.length === 0) return [];
+        const otherIds = matches.map((m) =>
+          m.user1Id === req.userId ? m.user2Id : m.user1Id,
+        );
+        const placeholders = otherIds.map(() => "?").join(",");
+        const { results } = await this.db
+          .prepare(
+            `SELECT id, username, first_name, last_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_sleeping, subscription_tier, is_profile_complete
+             FROM users WHERE id IN (${placeholders})`,
+          )
+          .bind(...otherIds)
+          .all();
+        const byId = new Map<string, typeof User.Type>();
+        for (const row of results ?? []) {
+          const user = this.rowToUser(row as MatchDbRow);
+          byId.set(user.id, user);
+        }
+        return matches.map((match) => ({
+          match,
+          other:
+            byId.get(
+              match.user1Id === req.userId ? match.user2Id : match.user1Id,
+            ) ?? null,
+        }));
+      },
+      catch: (error) =>
+        error instanceof DatabaseError
+          ? error
+          : new DatabaseError("getListWithOthers", error),
+    });
+  }
+
   create(
     req: CreateMatchRequest,
   ): Effect.Effect<typeof Match.Type, DatabaseError | ValidationError, never> {

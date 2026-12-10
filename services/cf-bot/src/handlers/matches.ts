@@ -1,7 +1,11 @@
 import { InlineKeyboard } from "grammy";
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
-import { createLogger, type Match } from "@meetsmatch/cf-shared";
+import {
+  createLogger,
+  type Match,
+  type MatchCandidate,
+} from "@meetsmatch/cf-shared";
 
 const log = createLogger("cf-bot");
 import {
@@ -60,7 +64,7 @@ async function fetchMutualMatches(env: Env, userId: string) {
   try {
     const res = await env.API_SERVICE.fetch(
       new Request(
-        `http://api/matches?userId=${userId}&status=MATCHED&limit=50`,
+        `http://api/matches?userId=${userId}&status=MATCHED&limit=50&join=other`,
         {
           method: "GET",
           headers: env.API_SECRET
@@ -70,8 +74,10 @@ async function fetchMutualMatches(env: Env, userId: string) {
       ),
     );
     if (!res.ok) return [];
-    const data = (await res.json()) as { matches?: Array<Match> };
-    return data.matches ?? [];
+    const data = (await res.json()) as {
+      items?: Array<{ match: Match; other?: MatchCandidate }>;
+    };
+    return data.items ?? [];
   } catch (error) {
     log.error(
       "fetchMutualMatches",
@@ -216,14 +222,10 @@ export const matchesCommand = async (
       await ctx.reply(
         t("matchesMutualMatchesCount", lang, { count: String(totalMatches) }),
       );
-      for (const match of mutualMatches) {
-        // Fetch the other user's profile
-        const otherUserId =
-          match.user1Id === userId ? match.user2Id : match.user1Id;
+      for (const { match, other } of mutualMatches) {
         try {
-          const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
-          const userRes = await client.getUser({ userId: String(otherUserId) });
-          const otherUser: OtherUser = userRes.user;
+          if (!other) throw new Error("other user not found");
+          const otherUser: OtherUser = other;
           const msg = formatMatch(otherUser, lang);
           const chatLink = buildChatLink(otherUser, lang);
           const mediaUrls = otherUser.mediaUrls ?? [];
