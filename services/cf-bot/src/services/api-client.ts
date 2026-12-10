@@ -75,7 +75,10 @@ export class ApiServiceClient implements IUserService {
   }
 
   async getUser(req: GetUserRequest): Promise<GetUserResponse> {
-    return this.request<GetUserResponse>(`/users/${req.userId}`, {
+    const query = req.fields?.length
+      ? `?fields=${req.fields.map(encodeURIComponent).join(",")}`
+      : "";
+    return this.request<GetUserResponse>(`/users/${req.userId}${query}`, {
       method: "GET",
     });
   }

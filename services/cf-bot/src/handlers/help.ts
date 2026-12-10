@@ -12,7 +12,7 @@ export const helpCommand = async (ctx: MyContext, env: Env): Promise<void> => {
     if (ctx.from) {
       try {
         const res = await env.API_SERVICE.fetch(
-          new Request(`http://api/users/${ctx.from.id}`, {
+          new Request(`http://api/users/${ctx.from.id}?fields=language`, {
             method: "GET",
             headers: env.API_SECRET
               ? { "x-api-secret": env.API_SECRET }
@@ -52,7 +52,7 @@ export const aboutCommand = async (ctx: MyContext, env: Env): Promise<void> => {
     if (ctx.from) {
       try {
         const res = await env.API_SERVICE.fetch(
-          new Request(`http://api/users/${ctx.from.id}`, {
+          new Request(`http://api/users/${ctx.from.id}?fields=language`, {
             method: "GET",
             headers: env.API_SECRET
               ? { "x-api-secret": env.API_SECRET }

@@ -116,7 +116,7 @@ export async function fetchUserLang(
 ): Promise<Language> {
   try {
     const res = await env.API_SERVICE.fetch(
-      new Request(`http://api/users/${userId}`, {
+      new Request(`http://api/users/${userId}?fields=language`, {
         method: "GET",
         headers: env.API_SECRET
           ? { "x-api-secret": env.API_SECRET }
