@@ -70,6 +70,7 @@ import {
 } from "./lib/error-feedback.js";
 import { sendAggregatedAlerts } from "./lib/admin-alerts.js";
 import { expectedStarsForPayload } from "./lib/payments.js";
+import { track } from "./lib/analytics.js";
 
 export interface Env {
   DB: D1Database;
@@ -77,6 +78,7 @@ export interface Env {
   API_SERVICE: Fetcher;
   MEDIA_BUCKET?: R2Bucket;
   ERROR_ANALYTICS?: AnalyticsEngineDataset;
+  METRICS_ANALYTICS?: AnalyticsEngineDataset;
   BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   API_SECRET?: string;
@@ -260,7 +262,7 @@ function createBot(env: Env): Bot<MyContext> {
     let promise: Promise<void> | undefined;
     if (text?.startsWith("/")) {
       const cmd = text.split(" ")[0].slice(1);
-      promise = recordCommandJourney(ctx, env, cmd);
+      promise = recordCommandJourney(ctx, env, cmd, text.split(" ")[1]);
     } else if (text === MENU_FIND_MATCH) {
       promise = recordActionJourney(ctx, env, "menu/find_match");
     } else if (text === MENU_MY_MATCHES) {
@@ -702,6 +704,7 @@ function createBot(env: Env): Bot<MyContext> {
         );
         if (!result.granted) return;
         const lang = await fetchUserLang(env, userId);
+        track(env, "premium_purchased", userId, { tier, extra: lang });
         await ctx.reply(
           t("premiumPurchased", lang, {
             tier: tier === "premium_plus" ? "Premium+ 💎" : "Premium 👑",

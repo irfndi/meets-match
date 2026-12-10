@@ -13,7 +13,7 @@ const log = createLogger("cf-worker.dailyActiveStates");
 // - no swipes today    -> DAILY_EXPLORE_PROMPT
 // - default            -> DAILY_ACTIVE_HAPPY
 
-const BATCH_SIZE = 100;
+const BATCH_SIZE = 300;
 
 const LIKES_REMINDER_VARIANTS: ReadonlyArray<(name: string) => string> = [
   (name) =>
@@ -101,6 +101,7 @@ export async function runDailyActiveStatesJob(env: Env): Promise<void> {
              AND datetime(last_active) >= datetime('now', '-1 day')
              AND (last_daily_message_at IS NULL
                   OR datetime(last_daily_message_at) <= datetime('now', '-1 day'))
+           ORDER BY last_active ASC
            LIMIT ?`,
         )
           .bind(BATCH_SIZE)
@@ -188,7 +189,10 @@ function processDailyCandidate(
         : "There";
     const message = variant(displayName);
 
-    const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
+    const producer = new NotificationQueueProducer(
+      env.NOTIFICATION_QUEUE,
+      env.METRICS_ANALYTICS,
+    );
     const notificationId = crypto.randomUUID();
     const payload = {
       message,

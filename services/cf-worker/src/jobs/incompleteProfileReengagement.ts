@@ -65,7 +65,7 @@ const STAGES: ReadonlyArray<IncompleteStage> = [
   },
 ];
 
-const BATCH_SIZE = 100;
+const BATCH_SIZE = 300;
 
 const GENTLE_VARIANTS: ReadonlyArray<(name: string) => string> = [
   (name) =>
@@ -144,7 +144,7 @@ export async function runIncompleteProfileReengagementJob(
              AND is_profile_complete = 0
              AND datetime(created_at) <= datetime(?)
              AND datetime(created_at) >= datetime(?)
-           ORDER BY created_at DESC
+           ORDER BY created_at ASC
            LIMIT ?`,
         )
           .bind(
@@ -252,7 +252,10 @@ function processIncompleteCandidate(
     );
     const message = variant(displayName);
 
-    const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
+    const producer = new NotificationQueueProducer(
+      env.NOTIFICATION_QUEUE,
+      env.METRICS_ANALYTICS,
+    );
     const notificationId = crypto.randomUUID();
     const payload = {
       message,

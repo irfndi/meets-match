@@ -15,6 +15,7 @@ export interface Env {
   API_SERVICE: Fetcher;
   BOT_SERVICE: Fetcher;
   API_SECRET?: string;
+  METRICS_ANALYTICS?: AnalyticsEngineDataset;
   REENGAGEMENT_SCHEDULE?: string;
   DLQ_PROCESSOR_SCHEDULE?: string;
   BIRTHDAY_SCHEDULE?: string;

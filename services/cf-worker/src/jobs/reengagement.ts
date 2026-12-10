@@ -53,7 +53,7 @@ const STAGES: ReadonlyArray<ReengagementStage> = [
   },
 ];
 
-const BATCH_SIZE = 100;
+const BATCH_SIZE = 300;
 
 interface LocationData {
   city?: string | null;
@@ -334,7 +334,7 @@ export async function runReengagementJob(env: Env): Promise<void> {
              AND last_active IS NOT NULL
              AND datetime(last_active) <= datetime(?)
              AND datetime(last_active) >= datetime(?)
-           ORDER BY last_active DESC
+           ORDER BY last_active ASC
            LIMIT ?`,
         )
           .bind(
@@ -422,7 +422,10 @@ function processCandidate(
       }
     }
 
-    const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
+    const producer = new NotificationQueueProducer(
+      env.NOTIFICATION_QUEUE,
+      env.METRICS_ANALYTICS,
+    );
 
     // ⚡ Bolt Optimization: Parse preferences once per candidate to avoid redundant
     // JSON.parse operations, which reduce unnecessary CPU cycles and memory allocations.

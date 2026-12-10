@@ -397,6 +397,12 @@ export class UserRepository {
           )
           .bind(req.userId)
           .run();
+        await this.db
+          .prepare(
+            "INSERT OR IGNORE INTO user_activity_days (user_id, day) VALUES (?, DATE('now'))",
+          )
+          .bind(req.userId)
+          .run();
         return true;
       },
       catch: (error) => new DatabaseError("updateLastActive", error),

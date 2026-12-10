@@ -2,6 +2,7 @@ import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
 import { ApiServiceClient, ApiError } from "../services/api-client.js";
 import { createLogger, computeDefaultPreferences } from "@meetsmatch/cf-shared";
+import { track, userDims } from "./analytics.js";
 import type {
   DefaultPreferenceInput,
   Preferences,
@@ -209,6 +210,7 @@ export async function ensureUserExists(
         isActive: true,
       },
     });
+    track(env, "user_created", userId, userDims(response.user));
     return { user: response.user as UserProfile, created: true };
   } catch (error) {
     console.error("Failed to create user in ensureUserExists:", error);
