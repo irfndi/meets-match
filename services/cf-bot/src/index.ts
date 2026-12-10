@@ -19,6 +19,7 @@ import {
   buildMediaKey,
   buildMediaPublicUrl,
   NotificationPayload,
+  secretsEqual,
 } from "@meetsmatch/cf-shared";
 import {
   settingsCommand,
@@ -960,7 +961,7 @@ export default {
         );
       }
       const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-      if (secret !== env.TELEGRAM_WEBHOOK_SECRET) {
+      if (!(await secretsEqual(secret, env.TELEGRAM_WEBHOOK_SECRET))) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), {
           status: 401,
           headers: { "Content-Type": "application/json" },
@@ -994,9 +995,19 @@ export default {
       // cf-worker) via their service binding. Fail closed when the shared
       // API_SECRET is configured: require the matching x-internal-secret
       // header so the public URL cannot be used to spam/impersonate.
+      // In production a missing secret fails closed too (503).
+      if (env.ENVIRONMENT === "production" && !env.API_SECRET) {
+        return new Response(
+          JSON.stringify({ error: "api secret not configured" }),
+          {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
       if (env.API_SECRET) {
         const internalSecret = request.headers.get("x-internal-secret");
-        if (internalSecret !== env.API_SECRET) {
+        if (!(await secretsEqual(internalSecret, env.API_SECRET))) {
           return new Response(JSON.stringify({ error: "Unauthorized" }), {
             status: 401,
             headers: { "Content-Type": "application/json" },

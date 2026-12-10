@@ -24,6 +24,7 @@ import {
   extractMediaKeyFromUrl,
   toMatchCandidate,
   NotificationPayload,
+  secretsEqual,
 } from "@meetsmatch/cf-shared";
 import { getVersionInfo } from "../lib/version.js";
 
@@ -81,6 +82,8 @@ export interface ApiEnv {
   NOTIFICATION_QUEUE: Queue;
   MEDIA_BUCKET: R2Bucket;
   API_SECRET?: string;
+  ADMIN_SECRET?: string;
+  ENVIRONMENT?: string;
 }
 
 export class ApiRouter {
@@ -112,11 +115,27 @@ export class ApiRouter {
     // Cloudflare Service Bindings. When an API_SECRET is configured
     // (production), require the `x-api-secret` header to match it. When
     // API_SECRET is not set (local dev / tests), requests are allowed through
-    // so unmodified service-binding callers keep working.
-    if (url.pathname !== "/health" && this.env.API_SECRET) {
-      const provided = request.headers.get("x-api-secret");
-      if (provided !== this.env.API_SECRET) {
+    // so unmodified service-binding callers keep working — except in
+    // production, where a missing secret fails closed.
+    const isAdminRoute = /^\/error-reports\/[^/]+\/status$/.test(url.pathname);
+    if (isAdminRoute) {
+      // Human-admin endpoint: dedicated ADMIN_SECRET, fail-closed always.
+      if (!this.env.ADMIN_SECRET) {
+        return jsonResponse({ error: "admin secret not configured" }, 503);
+      }
+      const provided = request.headers.get("x-admin-secret");
+      if (!(await secretsEqual(provided, this.env.ADMIN_SECRET))) {
         return jsonResponse({ error: "unauthorized" }, 401);
+      }
+    } else if (url.pathname !== "/health") {
+      if (this.env.ENVIRONMENT === "production" && !this.env.API_SECRET) {
+        return jsonResponse({ error: "api secret not configured" }, 503);
+      }
+      if (this.env.API_SECRET) {
+        const provided = request.headers.get("x-api-secret");
+        if (!(await secretsEqual(provided, this.env.API_SECRET))) {
+          return jsonResponse({ error: "unauthorized" }, 401);
+        }
       }
     }
 
@@ -1263,7 +1282,18 @@ export class ApiRouter {
           status as "pending" | "reviewed" | "dismissed",
         ),
       );
-      return jsonResponse({ success: true, report: result });
+      // Never echo sensitive captured fields (session dump, raw stack,
+      // trigger input) in the admin response.
+      const sensitiveFields = new Set([
+        "kvSession",
+        "cfMetadata",
+        "errorStack",
+        "triggerInput",
+      ]);
+      const report = Object.fromEntries(
+        Object.entries(result).filter(([k]) => !sensitiveFields.has(k)),
+      );
+      return jsonResponse({ success: true, report });
     } catch (error) {
       if (error instanceof NotFoundError) {
         return jsonResponse({ error: error.message }, 404);

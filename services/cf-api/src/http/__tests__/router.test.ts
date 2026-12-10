@@ -175,6 +175,7 @@ describe("ApiRouter", () => {
       KV: createMockKV(),
       NOTIFICATION_QUEUE: mockQueue,
       MEDIA_BUCKET: mockR2,
+      ADMIN_SECRET: "test-admin-secret",
     });
   });
 
@@ -464,10 +465,12 @@ describe("ApiRouter", () => {
         KV: createMockKV(),
         NOTIFICATION_QUEUE: createMockQueue(),
         MEDIA_BUCKET: createMockR2(),
+        ADMIN_SECRET: "test-admin-secret",
       });
       const response = await router.route(
         new Request("http://api/error-reports/r1/status", {
           method: "PATCH",
+          headers: { "x-admin-secret": "test-admin-secret" },
           body: JSON.stringify({ status: "reviewed" }),
         }),
       );
@@ -484,10 +487,22 @@ describe("ApiRouter", () => {
       const response = await router.route(
         new Request("http://api/error-reports/r1/status", {
           method: "PATCH",
+          headers: { "x-admin-secret": "test-admin-secret" },
           body: JSON.stringify({ status: "invalid" }),
         }),
       );
       expect(response.status).toBe(400);
+    });
+
+    it("rejects PATCH /error-reports/:id/status without the admin secret", async () => {
+      const response = await router.route(
+        new Request("http://api/error-reports/r1/status", {
+          method: "PATCH",
+          headers: { "x-admin-secret": "wrong-secret" },
+          body: JSON.stringify({ status: "reviewed" }),
+        }),
+      );
+      expect(response.status).toBe(401);
     });
 
     it("returns 404 for nonexistent report on PATCH /error-reports/:id/status", async () => {
@@ -502,10 +517,12 @@ describe("ApiRouter", () => {
         KV: createMockKV(),
         NOTIFICATION_QUEUE: createMockQueue(),
         MEDIA_BUCKET: createMockR2(),
+        ADMIN_SECRET: "test-admin-secret",
       });
       const response = await router.route(
         new Request("http://api/error-reports/nonexistent/status", {
           method: "PATCH",
+          headers: { "x-admin-secret": "test-admin-secret" },
           body: JSON.stringify({ status: "reviewed" }),
         }),
       );
@@ -606,6 +623,7 @@ describe("ApiRouter", () => {
         KV: createMockKV(),
         NOTIFICATION_QUEUE: createMockQueue(),
         MEDIA_BUCKET: createMockR2(),
+        ADMIN_SECRET: "test-admin-secret",
       });
       const response = await router.route(new Request("http://api/users/999"));
       expect(response.status).toBe(404);
@@ -623,6 +641,7 @@ describe("ApiRouter", () => {
         KV: createMockKV(),
         NOTIFICATION_QUEUE: createMockQueue(),
         MEDIA_BUCKET: createMockR2(),
+        ADMIN_SECRET: "test-admin-secret",
       });
       const response = await router.route(
         new Request("http://api/matches/m999?userId=u1"),
