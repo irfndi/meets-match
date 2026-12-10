@@ -230,27 +230,28 @@ export class ErrorReportRepository {
           Date.now() - hours * 60 * 60 * 1000,
         ).toISOString();
 
-        const totalResult = await this.db
-          .prepare(
-            `SELECT severity, COUNT(*) as count, MAX(created_at) as latestAt
-             FROM error_reports
-             WHERE alert_sent = 0 AND created_at > ?
-             GROUP BY severity`,
-          )
-          .bind(since)
-          .all();
-
-        const sourceResult = await this.db
-          .prepare(
-            `SELECT source, COUNT(*) as count
-             FROM error_reports
-             WHERE alert_sent = 0 AND created_at > ?
-             GROUP BY source
-             ORDER BY count DESC
-             LIMIT 10`,
-          )
-          .bind(since)
-          .all();
+        const [totalResult, sourceResult] = await Promise.all([
+          this.db
+            .prepare(
+              `SELECT severity, COUNT(*) as count, MAX(created_at) as latestAt
+               FROM error_reports
+               WHERE alert_sent = 0 AND created_at > ?
+               GROUP BY severity`,
+            )
+            .bind(since)
+            .all(),
+          this.db
+            .prepare(
+              `SELECT source, COUNT(*) as count
+               FROM error_reports
+               WHERE alert_sent = 0 AND created_at > ?
+               GROUP BY source
+               ORDER BY count DESC
+               LIMIT 10`,
+            )
+            .bind(since)
+            .all(),
+        ]);
 
         const rows = (totalResult.results ?? []) as Array<{
           severity: string;

@@ -21,6 +21,23 @@ describe("NotificationRepository", () => {
       if (sql.includes("SELECT * FROM notifications WHERE id")) {
         return { results: rows };
       }
+      if (sql.includes("SUM(status =")) {
+        const count = (st: string) =>
+          rows.filter(
+            (r) => String(r.status).toLowerCase() === st.toLowerCase(),
+          ).length;
+        return {
+          results: [
+            {
+              pending: count("pending"),
+              processing: count("processing"),
+              delivered: count("delivered"),
+              failed: count("failed"),
+              dlq: count("dlq"),
+            },
+          ],
+        };
+      }
       if (sql.includes("COUNT(*)")) {
         const statusMatch = sql.match(/status = '(\w+)'/);
         const status = statusMatch ? statusMatch[1] : null;

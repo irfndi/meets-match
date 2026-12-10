@@ -1,32 +1,53 @@
+import { Effect } from "effect";
 import type { Env } from "../index.js";
+import { createLogger } from "@meetsmatch/cf-shared";
+
+const log = createLogger("cf-worker.subscriptionExpiry");
 
 export async function runSubscriptionExpiryJob(env: Env): Promise<void> {
-  console.log("[subscription-expiry] Starting expiry check");
+  log.info("runSubscriptionExpiryJob", "Starting expiry check");
+
+  const effect = Effect.tryPromise({
+    try: async (signal) => {
+      const response = await env.API_SERVICE.fetch(
+        new Request("http://api/cron/downgrade-expired-subscriptions", {
+          method: "POST",
+          headers: env.API_SECRET
+            ? { "x-api-secret": env.API_SECRET }
+            : undefined,
+          signal,
+        }),
+      );
+      if (!response.ok) {
+        throw new Error(
+          `API returned ${response.status}: ${await response.text()}`,
+        );
+      }
+      return (await response.json()) as { downgraded?: number };
+    },
+    catch: (error) =>
+      error instanceof Error ? error : new Error(String(error)),
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.tap((data) =>
+      Effect.sync(() =>
+        log.info(
+          "runSubscriptionExpiryJob",
+          `Downgraded ${data.downgraded ?? 0} expired subscriptions`,
+        ),
+      ),
+    ),
+  );
 
   try {
-    const response = await env.API_SERVICE.fetch(
-      new Request("http://api/cron/downgrade-expired-subscriptions", {
-        method: "POST",
-        headers: env.API_SECRET
-          ? { "x-api-secret": env.API_SECRET }
-          : undefined,
-      }),
-    );
-
-    if (response.ok) {
-      const data = (await response.json()) as {
-        downgraded?: number;
-      };
-      console.log(
-        `[subscription-expiry] Downgraded ${data.downgraded ?? 0} expired subscriptions`,
-      );
-    } else {
-      console.error(
-        `[subscription-expiry] API returned ${response.status}: ${await response.text()}`,
-      );
-    }
+    await Effect.runPromise(effect);
   } catch (error) {
-    console.error("[subscription-expiry] Job failed:", error);
+    log.error(
+      "runSubscriptionExpiryJob",
+      "Job failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
     throw error;
   }
 }

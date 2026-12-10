@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Queue, Fetcher } from "@cloudflare/workers-types";
 import { createLogger, NotificationPayload } from "@meetsmatch/cf-shared";
 
@@ -176,15 +176,27 @@ export class NotificationQueueConsumer {
   ) {}
 
   async processBatch(batch: MessageBatch): Promise<void> {
-    for (const message of batch.messages) {
-      const exit = await Effect.runPromiseExit(this.processOne(message));
-      if (Exit.isSuccess(exit)) continue;
-      const failure = Cause.findErrorOption(exit.cause);
-      const detail =
-        failure._tag === "Some" ? String(failure.value) : String(exit.cause);
-      log.error("processBatch", `defect processing message: ${detail}`);
-      message.retry();
-    }
+    // Messages are independent and processOne claims atomically, so a
+    // bounded-concurrency fan-out is safe (duplicate deliveries still
+    // single-deliver via the claim). 5 bounds bot-service pressure.
+    await Effect.runPromise(
+      Effect.forEach(
+        batch.messages,
+        (message) =>
+          this.processOne(message).pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() =>
+                log.error(
+                  "processBatch",
+                  `defect processing message: ${String(error)}`,
+                ),
+              ),
+            ),
+            Effect.catch(() => retry(message)),
+          ),
+        { concurrency: 5, discard: true },
+      ),
+    );
   }
 
   private processOne(message: Message): Effect.Effect<void, Error, never> {
