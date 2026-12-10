@@ -258,6 +258,8 @@ export interface Translations {
   // --- Premium ---
   premiumCurrentPlan: string;
   premiumExpires: string;
+  premiumExpiresInDays: string;
+  subscriptionExpiringSoon: string;
   premiumFreePlan: string;
   premiumFeatureBrowse: string;
   premiumFeatureLikes: string;
@@ -665,6 +667,9 @@ const en: Translations = {
   // --- Premium ---
   premiumCurrentPlan: "*Current plan:* {plan}",
   premiumExpires: "📅 Expires: {date}",
+  premiumExpiresInDays: "⏳ Expires in {days} day(s)",
+  subscriptionExpiringSoon:
+    "⏳ *Your Premium expires in {days} days!*\n\nRenew anytime in 👑 Premium to keep unlimited likes and all your perks.",
   premiumFreePlan: "*Free Plan:*",
   premiumFeatureBrowse: "• Browse unlimited profiles",
   premiumFeatureLikes: "• {likes} likes + {dislikes} dislikes per day",
@@ -1076,6 +1081,9 @@ const id: Translations = {
   // --- Premium ---
   premiumCurrentPlan: "*Paket saat ini:* {plan}",
   premiumExpires: "📅 Berlaku hingga: {date}",
+  premiumExpiresInDays: "⏳ Berakhir dalam {days} hari",
+  subscriptionExpiringSoon:
+    "⏳ *Premium kamu berakhir dalam {days} hari!*\n\nPerpanjang kapan saja di 👑 Premium untuk mempertahankan like tanpa batas dan semua keuntunganmu.",
   premiumFreePlan: "*Paket Gratis:*",
   premiumFeatureBrowse: "• Jelajahi profil tanpa batas",
   premiumFeatureLikes: "• {likes} like + {dislikes} dislike per hari",

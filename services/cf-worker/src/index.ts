@@ -3,6 +3,7 @@ import { runDLQHealthCheck } from "./jobs/dlqHealth.js";
 import { runBirthdayJob } from "./jobs/birthday.js";
 import { runCleanupJob } from "./jobs/cleanup.js";
 import { runSubscriptionExpiryJob } from "./jobs/subscriptionExpiry.js";
+import { runSubscriptionRemindersJob } from "./jobs/subscriptionReminders.js";
 import { runIncompleteProfileReengagementJob } from "./jobs/incompleteProfileReengagement.js";
 import { runDailyActiveStatesJob } from "./jobs/dailyActiveStates.js";
 import { NotificationQueueConsumer } from "./notifications/queue.js";
@@ -101,6 +102,13 @@ export default {
     } else if (event.cron === cleanupSchedule) {
       await runCleanupJob(env);
     } else if (event.cron === subscriptionExpirySchedule) {
+      // Reminders first (their window is 2–3 days out); a reminder
+      // failure must not block the downgrade sweep.
+      try {
+        await runSubscriptionRemindersJob(env);
+      } catch (error) {
+        console.error("[scheduled] subscription reminders failed:", error);
+      }
       await runSubscriptionExpiryJob(env);
     } else if (event.cron === incompleteProfileSchedule) {
       await runIncompleteProfileReengagementJob(env);
