@@ -403,7 +403,10 @@ function createBot(env: Env): Bot<MyContext> {
 
       if (data.startsWith("report_error:")) {
         const traceId = data.replace("report_error:", "");
-        await handleErrorReportCallback(ctx, env, traceId);
+        const reportLang = ctx.from
+          ? await fetchUserLang(env, String(ctx.from.id))
+          : "en";
+        await handleErrorReportCallback(ctx, env, traceId, reportLang);
         return;
       }
 
@@ -475,7 +478,13 @@ function createBot(env: Env): Bot<MyContext> {
       const errLang = ctx.from
         ? await fetchUserLang(env, String(ctx.from.id))
         : "en";
-      await replyWithError(ctx, env, errLang, { action: "callback_query" });
+      await replyWithError(
+        ctx,
+        env,
+        errLang,
+        { action: "callback_query" },
+        error,
+      );
       await ctx.answerCallbackQuery().catch(() => {});
     }
   });
@@ -489,7 +498,13 @@ function createBot(env: Env): Bot<MyContext> {
       const errLang = ctx.from
         ? await fetchUserLang(env, String(ctx.from.id))
         : "en";
-      await replyWithError(ctx, env, errLang, { action: "contact_message" });
+      await replyWithError(
+        ctx,
+        env,
+        errLang,
+        { action: "contact_message" },
+        error,
+      );
     }
   });
 
@@ -502,7 +517,13 @@ function createBot(env: Env): Bot<MyContext> {
       const errLang = ctx.from
         ? await fetchUserLang(env, String(ctx.from.id))
         : "en";
-      await replyWithError(ctx, env, errLang, { action: "location_message" });
+      await replyWithError(
+        ctx,
+        env,
+        errLang,
+        { action: "location_message" },
+        error,
+      );
     }
   });
 
@@ -523,7 +544,13 @@ function createBot(env: Env): Bot<MyContext> {
       const errLang = ctx.from
         ? await fetchUserLang(env, String(ctx.from.id))
         : "en";
-      await replyWithError(ctx, env, errLang, { action: "photo_message" });
+      await replyWithError(
+        ctx,
+        env,
+        errLang,
+        { action: "photo_message" },
+        error,
+      );
     }
   });
 
@@ -544,7 +571,13 @@ function createBot(env: Env): Bot<MyContext> {
       const errLang = ctx.from
         ? await fetchUserLang(env, String(ctx.from.id))
         : "en";
-      await replyWithError(ctx, env, errLang, { action: "video_message" });
+      await replyWithError(
+        ctx,
+        env,
+        errLang,
+        { action: "video_message" },
+        error,
+      );
     }
   });
 
@@ -612,9 +645,13 @@ function createBot(env: Env): Bot<MyContext> {
         const errLang = ctx.from
           ? await fetchUserLang(env, String(ctx.from.id))
           : "en";
-        await replyWithError(ctx, env, errLang, {
-          action: "dm_credit_purchase",
-        });
+        await replyWithError(
+          ctx,
+          env,
+          errLang,
+          { action: "dm_credit_purchase" },
+          error,
+        );
       }
     }
 
@@ -675,7 +712,13 @@ function createBot(env: Env): Bot<MyContext> {
         const errLang = ctx.from
           ? await fetchUserLang(env, String(ctx.from.id))
           : "en";
-        await replyWithError(ctx, env, errLang, { action: "premium_purchase" });
+        await replyWithError(
+          ctx,
+          env,
+          errLang,
+          { action: "premium_purchase" },
+          error,
+        );
       }
     }
   });
@@ -758,7 +801,7 @@ function createBot(env: Env): Bot<MyContext> {
       const action = text?.startsWith("/")
         ? `command:${text.split(" ")[0].slice(1)}`
         : "text_message";
-      await replyWithError(ctx, env, lang, { action });
+      await replyWithError(ctx, env, lang, { action }, error);
     }
   });
 
@@ -811,7 +854,13 @@ async function handleLikeMessagePhoto(ctx: MyContext, env: Env): Promise<void> {
     const errLang = ctx.from
       ? await fetchUserLang(env, String(ctx.from.id))
       : "en";
-    await replyWithError(ctx, env, errLang, { action: "like_message_photo" });
+    await replyWithError(
+      ctx,
+      env,
+      errLang,
+      { action: "like_message_photo" },
+      error,
+    );
   }
 }
 
@@ -857,7 +906,13 @@ async function handleLikeMessageVideo(ctx: MyContext, env: Env): Promise<void> {
     const errLang = ctx.from
       ? await fetchUserLang(env, String(ctx.from.id))
       : "en";
-    await replyWithError(ctx, env, errLang, { action: "like_message_video" });
+    await replyWithError(
+      ctx,
+      env,
+      errLang,
+      { action: "like_message_video" },
+      error,
+    );
   }
 }
 
