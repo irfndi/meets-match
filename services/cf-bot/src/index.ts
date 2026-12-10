@@ -21,6 +21,7 @@ import {
   NotificationPayload,
   secretsEqual,
 } from "@meetsmatch/cf-shared";
+import { adminCommand, adminCallback } from "./handlers/admin.js";
 import {
   settingsCommand,
   settingsCallbacks,
@@ -82,6 +83,7 @@ export interface Env {
   BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   API_SECRET?: string;
+  ADMIN_SECRET?: string;
   ENVIRONMENT?: string;
   ADMIN_CHAT_ID?: string;
 }
@@ -332,6 +334,8 @@ function createBot(env: Env): Bot<MyContext> {
   bot.command("profile", (ctx) => profileCommand(ctx, env));
   bot.command("match", (ctx) => matchCommand(ctx, env));
   bot.command("matches", (ctx) => matchesCommand(ctx, env));
+  // Admin-only (identity-gated inside the handler; not a public command)
+  bot.command("admin", (ctx) => adminCommand(ctx, env));
   bot.command("settings", (ctx) => settingsCommand(ctx, env));
   bot.command("premium", (ctx) => premiumCommand(ctx, env));
   bot.command("referral", (ctx) => referralCommand(ctx, env));
@@ -492,6 +496,11 @@ function createBot(env: Env): Bot<MyContext> {
         }
         await ctx.answerCallbackQuery().catch(() => {});
         return;
+      }
+
+      if (data.startsWith("admin:")) {
+        const handled = await adminCallback(ctx, env, data);
+        if (handled) return;
       }
 
       // Gift callbacks

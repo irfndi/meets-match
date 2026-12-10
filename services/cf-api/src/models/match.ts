@@ -43,6 +43,7 @@ interface MatchDbRow {
   age?: number | string | null;
   birth_date?: string | null;
   gender?: string | null;
+  phone_number?: string | null;
   interests?: string | null;
   media_urls?: string | null;
   location?: string | null;
@@ -724,7 +725,7 @@ export class MatchRepository {
         const fetchLimit = limit * 10;
         let sql = `
           SELECT
-            u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender,
+            u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender, u.phone_number,
             u.interests, u.media_urls, u.location, u.preferences, u.subscription_tier,
             u.is_active, u.is_profile_complete,
             m.user1_id, m.user2_id,
@@ -1134,7 +1135,7 @@ export class MatchRepository {
         const { results } = await this.db
           .prepare(
             `
-          SELECT u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender,
+          SELECT u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender, u.phone_number,
                  u.interests, u.media_urls, u.location, u.preferences,
                  u.is_active, u.is_profile_complete
           FROM matches m
@@ -1229,6 +1230,7 @@ export class MatchRepository {
       isProfileComplete: row.is_profile_complete
         ? Number(row.is_profile_complete) === 1
         : false,
+      phoneVerified: row.phone_number ? true : undefined,
     };
   }
 }

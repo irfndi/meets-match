@@ -1160,6 +1160,7 @@ export class UserRepository {
           ? Number(row.is_profile_complete) === 1
           : false,
       phoneNumber: row.phone_number ? String(row.phone_number) : undefined,
+      phoneVerified: row.phone_number ? true : undefined,
       language: row.language ? String(row.language) : undefined,
       subscriptionTier: row.subscription_tier
         ? String(row.subscription_tier)

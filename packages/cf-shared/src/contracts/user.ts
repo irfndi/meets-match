@@ -83,6 +83,7 @@ export const User = Struct({
   isSleeping: optional(Boolean),
   isProfileComplete: optional(Boolean),
   phoneNumber: optional(String),
+  phoneVerified: optional(Boolean),
   language: optional(String),
   subscriptionTier: optional(String),
   subscriptionExpiresAt: optional(String),
