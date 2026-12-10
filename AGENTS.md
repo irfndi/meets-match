@@ -176,9 +176,9 @@ make db-check     # Verify local D1 connectivity (wrangler, dev tooling only)
 - **Language**: All code, comments, and documentation are in English.
 - **Import style**: Use `.js` extensions for relative imports (TypeScript ES module resolution requires this).
 - **Effect TS patterns** (cf-api models):
-  - Wrap async D1 operations in `Effect.tryPromise({ try: …, catch: … })`.
-  - Return typed effects: `Effect.Effect<A, NotFoundError | DatabaseError, never>`.
-  - Use `Effect.runPromiseExit` + `Exit.isSuccess` / `Cause.failureOption` to unwrap in handlers.
+  - Wrap async D1 operations in `Effect.tryPromise({ try: …, catch: … })` (pass the `AbortSignal` through to `fetch` and add `Effect.timeout` on external calls).
+  - Return typed effects: `Effect.Effect<A, NotFoundError | DatabaseError, never>`; throw `ValidationError` (not `DatabaseError`) for client errors so routers map them to 400.
+  - Unwrap with the shared `runEffect` helper from `@meetsmatch/cf-shared` (it owns `runPromiseExit`/`Cause.findErrorOption`); do not reimplement the unwrap idiom or nest `Effect.runPromise` inside a `tryPromise` thunk (compose with `Effect.gen` instead).
   - Define schemas with `effect/Schema` (Struct, Literal, Array, optional, etc.).
 - **Error types**: Use tagged error classes from `cf-shared`:
   - `NotFoundError(entity, id)` — 404 responses

@@ -1,6 +1,6 @@
-import { Cause, Effect, Exit, pipe } from "effect";
+import { Effect, pipe } from "effect";
 import type { Env } from "../index.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger, runEffect } from "@meetsmatch/cf-shared";
 import {
   NotificationQueueProducer,
   persistAndEnqueue,
@@ -383,26 +383,22 @@ export async function runReengagementJob(env: Env): Promise<void> {
     ),
     Effect.flatMap((candidates) =>
       Effect.forEach(candidates, (user) => processCandidate(env, user, now), {
-        concurrency: 1,
+        concurrency: 5,
         discard: true,
       }),
     ),
   );
 
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isFailure(exit)) {
-    const failure = Cause.findErrorOption(exit.cause);
-    if (failure._tag === "Some") {
-      log.error("runReengagementJob", "Job failed", undefined, failure.value);
-    } else {
-      log.error(
-        "runReengagementJob",
-        "Job failed (defect)",
-        undefined,
-        exit.cause,
-      );
-    }
-    throw new Error(`Reengagement job failed: ${String(exit.cause)}`);
+  try {
+    await runEffect(effect);
+  } catch (error) {
+    log.error(
+      "runReengagementJob",
+      "Job failed",
+      undefined,
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    throw error instanceof Error ? error : new Error(String(error));
   }
   log.info("runReengagementJob", "Job complete");
 }

@@ -20,7 +20,11 @@ function castForTest<T>(value: TestCastInput): T {
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UserRepository } from "../user.js";
 import { createMockD1, runEffect } from "@meetsmatch/cf-shared/testing";
-import { NotFoundError, DatabaseError } from "@meetsmatch/cf-shared";
+import {
+  NotFoundError,
+  DatabaseError,
+  ValidationError,
+} from "@meetsmatch/cf-shared";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1204,7 +1208,7 @@ describe("UserRepository media edge cases", () => {
           uploadedAt: "2025-01-04",
         }),
       ),
-    ).rejects.toThrow(DatabaseError);
+    ).rejects.toThrow(ValidationError);
   });
 
   it("addMedia throws NotFoundError when user missing", async () => {

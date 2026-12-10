@@ -39,7 +39,7 @@ export class GeocodingService {
     opts: SearchOptions,
   ): Effect.Effect<Array<Location>, Error, never> {
     return Effect.tryPromise({
-      try: async () => {
+      try: async (signal) => {
         const cacheKey = `geo:search:${query}:${opts.language ?? "en"}:${opts.limit}`;
         const cached = await this.kv.get(cacheKey);
         if (cached) return JSON.parse(cached) as Array<Location>;
@@ -54,6 +54,7 @@ export class GeocodingService {
 
         const res = await fetch(`${this.apiUrl}/search?${params.toString()}`, {
           headers: { "User-Agent": "meetsmatch/1.0" },
+          signal,
         });
         if (!res.ok) throw new Error(`Geocoding search failed: ${res.status}`);
 
@@ -86,7 +87,7 @@ export class GeocodingService {
       },
       catch: (error) =>
         error instanceof Error ? error : new Error(String(error)),
-    });
+    }).pipe(Effect.timeout("5 seconds"));
   }
 
   reverseGeocode(
@@ -94,7 +95,7 @@ export class GeocodingService {
     lon: number,
   ): Effect.Effect<Location | null, Error, never> {
     return Effect.tryPromise({
-      try: async () => {
+      try: async (signal) => {
         const cacheKey = `geo:reverse:${lat.toFixed(6)}:${lon.toFixed(6)}`;
         const cached = await this.kv.get(cacheKey);
         if (cached) return JSON.parse(cached) as Location;
@@ -108,6 +109,7 @@ export class GeocodingService {
         });
         const res = await fetch(`${this.apiUrl}/reverse?${params.toString()}`, {
           headers: { "User-Agent": "meetsmatch/1.0" },
+          signal,
         });
         if (!res.ok) throw new Error(`Reverse geocoding failed: ${res.status}`);
 
@@ -131,7 +133,7 @@ export class GeocodingService {
       },
       catch: (error) =>
         error instanceof Error ? error : new Error(String(error)),
-    });
+    }).pipe(Effect.timeout("5 seconds"));
   }
 
   calculateDistance(a: Location, b: Location): number {

@@ -4,6 +4,7 @@ export * from "./contracts/notification.js";
 export * from "./contracts/health.js";
 export * from "./contracts/bindings.js";
 export * from "./errors.js";
+export * from "./run-effect.js";
 export * from "./structured-log.js";
 export * from "./version.js";
 export * from "./media.js";

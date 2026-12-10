@@ -1,4 +1,3 @@
-import { Cause, Effect, Exit } from "effect";
 import { vi } from "vitest";
 
 /**
@@ -155,15 +154,4 @@ export function createMockQueue() {
   });
 }
 
-/**
- * Run an Effect and unwrap the result, throwing on failure.
- */
-export async function runEffect<A, E>(
-  effect: Effect.Effect<A, E, never>,
-): Promise<A> {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) return exit.value;
-  const failure = Cause.findErrorOption(exit.cause);
-  if (failure._tag === "Some") throw failure.value;
-  throw new Error(String(exit.cause));
-}
+export { runEffect } from "../run-effect.js";
