@@ -88,6 +88,28 @@ const SendNotificationBodySchema = Schema.Struct({
   payload: Schema.optional(Schema.String),
 });
 
+// BR: bot.init() issues a getMe API call (~0.55 kB + 1 RTT) on every
+// webhook because a fresh Bot is created per request. The bot identity
+// never changes for a given token within an isolate, so cache the
+// getMe promise and assign it via the botInfo setter instead.
+type BotInfo = import("@grammyjs/types").UserFromGetMe;
+let botInfoCache: { token: string; promise: Promise<BotInfo> } | null = null;
+
+async function initBotCached(
+  bot: Bot<MyContext>,
+  token: string,
+): Promise<void> {
+  if (!botInfoCache || botInfoCache.token !== token) {
+    botInfoCache = { token, promise: bot.api.getMe() };
+  }
+  try {
+    bot.botInfo = await botInfoCache.promise;
+  } catch (error) {
+    botInfoCache = null;
+    throw error;
+  }
+}
+
 function createBot(env: Env): Bot<MyContext> {
   const bot = new Bot<MyContext>(env.BOT_TOKEN);
 
@@ -780,7 +802,7 @@ export default {
         const update =
           (await request.json()) as import("@grammyjs/types").Update;
         const bot = createBot(env);
-        await bot.init();
+        await initBotCached(bot, env.BOT_TOKEN);
         await bot.handleUpdate(update);
         return new Response("OK", { status: 200 });
       } catch (error) {
