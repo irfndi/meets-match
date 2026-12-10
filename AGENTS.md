@@ -167,7 +167,7 @@ make db-check     # Verify local D1 connectivity (wrangler, dev tooling only)
 ### Effect v4 notes
 
 - The repo runs `effect@4.0.0-rc.109` and `alchemy@2.0.0-beta.72`. Bump `effect`, `@effect/platform-*`, and `alchemy` together, and verify `pnpm exec alchemy --help` still works (alchemy's `effect` peer range is `>=4.0.0-beta.105`).
-- Oxlint is pinned to `1.77.0` (not `latest`) because `@effect/tsgo@0.36.4`'s `effect-tsgo patch --oxlint` integration only ships native artifacts through oxlint 1.77.0. Do not bump oxlint until a matching `@effect/tsgo` release ships the 1.78.x artifact.
+- Oxlint, `@oxlint/plugins`, and `oxlint-tsgolint` are exact-pinned as a set to the versions `@effect/tsgo` supports (currently oxlint `1.97.0` + tsgolint `7.0.2009` with `@effect/tsgo@0.76.2`). Bump the trio together when tsgo adds support for a newer oxlint; do not widen to `^` ranges (tsgo only ships artifacts for specific oxlint versions).
 - v3→v4 renames used across the code: `Effect.either`→`Effect.result`, `Effect.catchAll`→`Effect.catch`, `Effect.orElse`→`Effect.catch`/`Effect.matchEffect`, `Cause.failureOption`→`Cause.findErrorOption`, `Schema.Literal(a,b)`→`Schema.Literals([a,b])`, `Schema.filter`→`Schema.check(Schema.makeFilter(...))`, `ConfigProvider.fromMap`→`ConfigProvider.fromUnknown`, `Layer.setConfigProvider`→`ConfigProvider.layer`, `effect/Either`→`effect/Result`, `effect/ParseResult`→`effect/SchemaIssue`, `Context.Tag`→`Context.Service`.
 - The `effecttsgo` oxlint plugin flags v3 APIs against the v4 surface (`outdated-api`) — treat its warnings as errors.
 
