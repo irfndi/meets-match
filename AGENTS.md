@@ -6,7 +6,7 @@
 
 MeetMatch is a Telegram matchmaking bot that connects people based on shared interests, location proximity, and personal preferences. Users set up a profile, browse curated matches, and start conversations directly in Telegram.
 
-The entire application runs on **Cloudflare Workers** as three independently deployed services that communicate via **Service Bindings** (zero-latency internal RPC) and **Queues** (async work).
+The entire application runs on **Cloudflare Workers** as four independently deployed services that communicate via **Service Bindings** (zero-latency internal RPC) and **Queues** (async work).
 
 ## Architecture & Runtime
 
@@ -27,6 +27,7 @@ The entire application runs on **Cloudflare Workers** as three independently dep
 - **cf-api** — HTTP API Worker. Handles user profiles, match queries, preference management, and all CRUD operations. Backed by D1 (SQLite) and KV. Exposes endpoints consumed by the bot and scheduled background jobs.
 - **cf-bot** — Telegram webhook bot powered by [Grammy](https://grammy.dev/). Receives inline commands and callback queries, calls cf-api via service bindings, and renders match results, profile cards, and menus inline.
 - **cf-worker** — Background job processor triggered by cron triggers and Cloudflare Queues. Runs periodic match scoring, notification delivery, re-engagement, birthday messages, subscription expiry checks, and housekeeping tasks.
+- **cf-tail** — Tail consumer (attached to cf-bot) that writes execution traces to the `bot_metrics` Analytics Engine dataset.
 - **cf-shared** — Internal shared package containing Effect TS schemas, API contracts, error types, structured logging utilities, test helpers, and media URL helpers.
 
 ### Cloudflare Platform Resources
@@ -66,7 +67,7 @@ The entire application runs on **Cloudflare Workers** as three independently dep
 ├── tsconfig.json             # Root TS project references (composite: true)
 ├── .oxlintrc.json            # Oxlint config (effecttsgo plugin, type-aware)
 ├── .oxfmtrc.json             # Oxfmt formatting config
-├── vitest.config.ts          # Shared vitest config (coverage thresholds: 60%)
+├── vitest.config.ts          # Shared vitest config (coverage thresholds: 79/74/75/79)
 ├── Makefile                  # Common dev tasks (dev, test, lint, deploy, db-check)
 ├── scripts/
 │   ├── generate-version.ts   # Auto-generates src/lib/version.ts per service
@@ -91,7 +92,7 @@ The entire application runs on **Cloudflare Workers** as three independently dep
 │   │   │   ├── models/       # D1 repositories (Effect.tryPromise wrappers)
 │   │   │   ├── services/     # Business logic layers
 │   │   │   └── lib/version.ts # Auto-generated version metadata
-│   │   ├── migrations/       # D1 SQL migrations (0001_init.sql … 0021_add_cf_metadata.sql)
+│   │   ├── migrations/       # D1 SQL migrations (0001_init.sql … 0024_add_payment_charges.sql)
 │   │   └── wrangler.toml     # D1 dev tooling only (seed/db-check); deploys go through alchemy
 │   ├── cf-bot/
 │   │   ├── src/
@@ -101,13 +102,16 @@ The entire application runs on **Cloudflare Workers** as three independently dep
 │   │   │   ├── lib/          # Conversations, i18n, notifications, activity tracking
 │   │   │   └── services/     # ApiServiceClient (service binding RPC wrapper)
 │   │   └── tsconfig.json
-│   └── cf-worker/
-│       ├── src/
-│       │   ├── index.ts      # Worker fetch + queue + scheduled handlers
-│       │   ├── jobs/         # Cron job implementations (reengagement, cleanup, birthday, DLQ, subscription expiry)
-│       │   ├── notifications/ # Queue consumer logic
-│       │   └── services/     # ApiServiceClient
-│       └── tsconfig.json
+│   ├── cf-worker/
+│   │   ├── src/
+│   │   │   ├── index.ts      # Worker fetch + queue + scheduled handlers
+│   │   │   ├── jobs/         # Cron job implementations (reengagement, cleanup, birthday, DLQ, subscription expiry)
+│   │   │   ├── notifications/ # Queue consumer logic
+│   │   │   └── services/     # ApiServiceClient
+│   │   └── tsconfig.json
+│   └── cf-tail/                  # Tail consumer → Analytics Engine (bot_metrics)
+└── tools/
+    └── oxlint/anti-slop/     # Custom oxlint plugin rules (error level, see .oxlintrc.json)
 ```
 
 ## Build and Test Commands
@@ -189,15 +193,15 @@ make db-check     # Verify local D1 connectivity (wrangler, dev tooling only)
   - Use Grammy's `bot.command`, `bot.on("callback_query:data")`, `bot.on("message:text")` for routing.
   - Use KV for session and conversation state storage.
   - Call cf-api via `ApiServiceClient` which wraps `env.API_SERVICE.fetch()`.
-- **Formatting**: Prettier with default config. No custom `.prettierrc` is present — use defaults.
+- **Formatting**: Oxfmt with `.oxfmtrc.json` (prettier-compatible defaults). Run `pnpm format` / `pnpm format:check`.
 
 ## Testing Instructions
 
 - **Framework**: Vitest with `globals: true`, `environment: "node"`.
 - **Test location**: Co-located with source inside `__tests__` directories (e.g., `src/models/__tests__/user.test.ts`).
-- **Coverage**: Threshold is **60%** for statements, branches, functions, and lines.
+- **Coverage**: Thresholds are **79% statements / 74% branches / 75% functions / 79% lines** (`vitest.config.ts`; note CI does not currently run with `--coverage`, so these are local gates until wired).
   - Coverage includes `packages/**/src/**/*.ts` and `services/**/src/**/*.ts`.
-  - Excludes: `__tests__`, `*.test.ts`, `index.ts`, `lib/version.ts`, `testing/**`, `types.ts`.
+  - Excludes: `__tests__`, `*.test.ts`, `*.spec.ts`, `*.d.ts`, `index.ts`, `lib/version.ts`, `testing/**`, `types.ts`, `**/dist/**`, `**/node_modules/**`.
 - **Property-based testing**: Use `fast-check` for domain-heavy logic (match scoring, user preferences).
 - **Mocking**: Use helpers from `@meetsmatch/cf-shared/testing`:
   - `createMockD1(handler)` — captures SQL + params, returns mock results
@@ -206,7 +210,7 @@ make db-check     # Verify local D1 connectivity (wrangler, dev tooling only)
   - `createMockQueue()` — no-op send/sendBatch
   - `runEffect(effect)` — unwraps Effect in tests, throwing on failure
 - **Race condition tests**: Tests ending in `-race.test.ts` exercise concurrent access patterns.
-- **Integration tests**: Each service has integration tests (e.g., `services/cf-api/src/tests/integration.test.ts`).
+- **Integration tests**: Each service has integration tests (e.g., `services/cf-api/src/__tests__/migration.test.ts`).
 
 ### Running tests
 
@@ -218,7 +222,7 @@ pnpm test -- --run services/cf-api/src/models/__tests__/user.test.ts
 
 ## Security Considerations
 
-- **Secrets**: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `ADMIN_CHAT_ID` are stored as Wrangler secrets (never committed). Set via `wrangler secret put` or `.dev.vars` for local dev.
+- **Secrets**: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `API_SECRET`, and `ADMIN_CHAT_ID` are bound by alchemy at deploy time from the deploy environment (`secret_text`); locally use `.dev.vars`. Never commit real values.
 - **Webhook verification**: cf-bot validates `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` when configured.
 - **Media upload**: R2 keys are scoped per-user (`${userId}/…`). The API verifies URL ownership before R2 deletion.
 - **SQL Injection**: D1 queries use parameterized `.bind()` values exclusively. No string concatenation into SQL.
@@ -270,7 +274,7 @@ regenerate it first with `pnpm exec tsx scripts/generate-version.ts` (and set
 
 Each service has an auto-generated `src/lib/version.ts` created by `scripts/generate-version.ts`:
 
-- Runs automatically on `postinstall`, `pretest`, and before `dev`/`deploy`/`build`.
+- Runs automatically on `postinstall` and in per-service `build`/`lint` scripts.
 - Uses git tag for production releases, short commit hash for dev.
 - **Do not edit `src/lib/version.ts` manually.**
 

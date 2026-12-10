@@ -1,21 +1,20 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Only the latest `main` is supported with security fixes. There are no
+backports; fixed versions ship from main via the normal alchemy deploy
+pipeline.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please report suspected vulnerabilities privately via GitHub's
+private vulnerability reporting (Security → Advisories → "Report a
+vulnerability" on this repository) rather than opening a public issue.
 
-Use this section to tell people how to report a vulnerability.
+Include: affected service/route, reproduction steps, and impact.
+Expect an acknowledgement within a few days; fixes are prioritized by
+exploitability (auth bypass / payment integrity first).
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Please do not run automated scanners against the deployed workers or
+attempt denial-of-service testing.

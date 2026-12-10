@@ -54,6 +54,7 @@ typecheck:
 deploy:
 	@$(MAKE) test
 	@$(MAKE) lint
+	@$(MAKE) format-check
 	@$(MAKE) typecheck
 	@$(MAKE) deploy-dev
 
