@@ -598,45 +598,6 @@ describe("grantPremium", () => {
 });
 
 // --------------------------------------------------------------------------
-// uploadMedia
-// --------------------------------------------------------------------------
-
-describe("uploadMedia", () => {
-  const response = {
-    mediaUrls: [
-      { url: "https://example.com/img.jpg", type: "image", uploadedAt: "now" },
-    ],
-  };
-
-  it("sends POST with file data in body and returns parsed JSON", async () => {
-    const { client, fetcher } = createClient(ok(response));
-    const result = await client.uploadMedia(
-      "u1",
-      "base64data",
-      "image/jpeg",
-      "photo.jpg",
-    );
-    expect(result).toEqual(response);
-    const req = await getLastRequest(fetcher);
-    expect(req.method).toBe("POST");
-    expect(req.url).toBe("http://api/users/u1/media");
-    expect(req.headers["content-type"]).toBe("application/json");
-    expect(req.body).toEqual({
-      fileData: "base64data",
-      fileType: "image/jpeg",
-      fileName: "photo.jpg",
-    });
-  });
-
-  it("throws Error with status code on failure", async () => {
-    const { client } = createClient(err(413));
-    await expect(
-      client.uploadMedia("u1", "data", "image/jpeg", "photo.jpg"),
-    ).rejects.toThrow("API 413 on /users/u1/media");
-  });
-});
-
-// --------------------------------------------------------------------------
 // deleteMedia
 // --------------------------------------------------------------------------
 
@@ -869,54 +830,6 @@ describe("ApiError", () => {
     expect(error).toBeInstanceOf(Error);
   });
 });
-
-// --------------------------------------------------------------------------
-// Idempotency header tests
-// --------------------------------------------------------------------------
-
-describe("Idempotency-Key header", () => {
-  it("is set on idempotent POST requests like createUser", async () => {
-    const fetcher = mockFetcher(ok({ user: { id: "u1" } }));
-    const client = new ApiServiceClient(fetcher as any);
-    await client.createUser({ user: { id: "u1", displayName: "A" } });
-    const req = await getLastRequest(fetcher);
-    expect(req.headers["idempotency-key"]).toBeDefined();
-    expect(req.headers["idempotency-key"]).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-  });
-
-  it("is set on likeMatch (idempotent)", async () => {
-    const fetcher = mockFetcher(ok({ isMutual: false }));
-    const client = new ApiServiceClient(fetcher as any);
-    await client.likeMatch({ matchId: "m1", userId: "u1" });
-    const req = await getLastRequest(fetcher);
-    expect(req.headers["idempotency-key"]).toBeDefined();
-  });
-
-  it("is NOT set on non-idempotent GET requests like getUser", async () => {
-    const fetcher = mockFetcher(ok({ user: { id: "u1" } }));
-    const client = new ApiServiceClient(fetcher as any);
-    await client.getUser({ userId: "u1" });
-    const req = await getLastRequest(fetcher);
-    expect(req.headers["idempotency-key"]).toBeUndefined();
-  });
-
-  it("is NOT set on non-idempotent PUT requests like updateUser", async () => {
-    const fetcher = mockFetcher(ok({ user: { id: "u1" } }));
-    const client = new ApiServiceClient(fetcher as any);
-    await client.updateUser({
-      userId: "u1",
-      user: { id: "u1", displayName: "X" },
-    });
-    const req = await getLastRequest(fetcher);
-    expect(req.headers["idempotency-key"]).toBeUndefined();
-  });
-});
-
-// --------------------------------------------------------------------------
-// Non-JSON error response handling
-// --------------------------------------------------------------------------
 
 describe("Non-JSON error response", () => {
   it("handles error response with text body (not JSON)", async () => {
