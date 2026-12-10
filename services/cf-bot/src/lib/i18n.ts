@@ -56,6 +56,8 @@ export interface Translations {
   genderPrompt: string;
   genderMaleButton: string;
   genderFemaleButton: string;
+  genderOtherButton: string;
+  genderPreferNotButton: string;
   genderDisplayMale: string;
   genderDisplayFemale: string;
   genderDisplayOther: string;
@@ -397,6 +399,8 @@ const en: Translations = {
   genderPrompt: "Select your gender:",
   genderMaleButton: "Male",
   genderFemaleButton: "Female",
+  genderOtherButton: "Other",
+  genderPreferNotButton: "Prefer not to say",
   genderDisplayMale: "Male",
   genderDisplayFemale: "Female",
   genderDisplayOther: "Other",
@@ -789,6 +793,8 @@ const id: Translations = {
   genderPrompt: "Pilih jenis kelamin:",
   genderMaleButton: "Laki-laki",
   genderFemaleButton: "Perempuan",
+  genderOtherButton: "Lainnya",
+  genderPreferNotButton: "Tidak ingin menyebutkan",
   genderDisplayMale: "Laki-laki",
   genderDisplayFemale: "Perempuan",
   genderDisplayOther: "Lainnya",

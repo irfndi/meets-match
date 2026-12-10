@@ -41,7 +41,9 @@ import {
   handleLocationMessage,
   handleMediaMessage,
   checkMandatoryUpdates,
+  clearConversationState,
   getConversationState,
+  startConversation,
   startFeedbackConversation,
 } from "./lib/conversations.js";
 import { handleProfileCallback, handleMediaCallback } from "./menus/profile.js";
@@ -391,12 +393,26 @@ function createBot(env: Env): Bot<MyContext> {
 
       if (data === "media:retry") {
         await ctx.deleteMessage().catch(() => {});
+        if (ctx.from) {
+          const userId = String(ctx.from.id);
+          const lang = await fetchUserLang(env, userId);
+          await startConversation(env.KV, userId, "media");
+          await ctx.reply(t("mediaPrompt", lang));
+        }
         await ctx.answerCallbackQuery().catch(() => {});
         return;
       }
 
       if (data === "media:cancel") {
         await ctx.deleteMessage().catch(() => {});
+        if (ctx.from) {
+          const userId = String(ctx.from.id);
+          await clearConversationState(env.KV, userId);
+          const lang = await fetchUserLang(env, userId);
+          await ctx.reply(t("genericCancelled", lang), {
+            reply_markup: getMainMenuKeyboard(),
+          });
+        }
         await ctx.answerCallbackQuery().catch(() => {});
         return;
       }
@@ -415,13 +431,23 @@ function createBot(env: Env): Bot<MyContext> {
       ) {
         return await matchCallbacks(ctx, env);
       }
+
+      // Unhandled callback (stale button from an older deploy or a
+      // future typo): still answer so the client spinner does not hang.
+      const lang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await ctx.answerCallbackQuery(t("unknownAction", lang)).catch(() => {});
     } catch (error) {
       if (isBotBlockedError(error)) {
         await ctx.answerCallbackQuery().catch(() => {});
         return;
       }
       console.error("Callback query error:", error);
-      await replyWithError(ctx, env, "en", { action: "callback_query" });
+      const errLang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await replyWithError(ctx, env, errLang, { action: "callback_query" });
       await ctx.answerCallbackQuery().catch(() => {});
     }
   });
@@ -432,7 +458,10 @@ function createBot(env: Env): Bot<MyContext> {
       if (handled) return;
     } catch (error) {
       console.error("Contact message error:", error);
-      await replyWithError(ctx, env, "en", { action: "contact_message" });
+      const errLang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await replyWithError(ctx, env, errLang, { action: "contact_message" });
     }
   });
 
@@ -442,7 +471,10 @@ function createBot(env: Env): Bot<MyContext> {
       if (handled) return;
     } catch (error) {
       console.error("Location message error:", error);
-      await replyWithError(ctx, env, "en", { action: "location_message" });
+      const errLang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await replyWithError(ctx, env, errLang, { action: "location_message" });
     }
   });
 
@@ -460,7 +492,10 @@ function createBot(env: Env): Bot<MyContext> {
       if (handled) return;
     } catch (error) {
       console.error("Photo message error:", error);
-      await replyWithError(ctx, env, "en", { action: "photo_message" });
+      const errLang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await replyWithError(ctx, env, errLang, { action: "photo_message" });
     }
   });
 
@@ -478,7 +513,10 @@ function createBot(env: Env): Bot<MyContext> {
       if (handled) return;
     } catch (error) {
       console.error("Video message error:", error);
-      await replyWithError(ctx, env, "en", { action: "video_message" });
+      const errLang = ctx.from
+        ? await fetchUserLang(env, String(ctx.from.id))
+        : "en";
+      await replyWithError(ctx, env, errLang, { action: "video_message" });
     }
   });
 
@@ -526,7 +564,12 @@ function createBot(env: Env): Bot<MyContext> {
         );
       } catch (error) {
         console.error("DM credit purchase error:", error);
-        await replyWithError(ctx, env, "en", { action: "dm_credit_purchase" });
+        const errLang = ctx.from
+          ? await fetchUserLang(env, String(ctx.from.id))
+          : "en";
+        await replyWithError(ctx, env, errLang, {
+          action: "dm_credit_purchase",
+        });
       }
     }
 
@@ -579,7 +622,10 @@ function createBot(env: Env): Bot<MyContext> {
         );
       } catch (error) {
         console.error("Premium purchase error:", error);
-        await replyWithError(ctx, env, "en", { action: "premium_purchase" });
+        const errLang = ctx.from
+          ? await fetchUserLang(env, String(ctx.from.id))
+          : "en";
+        await replyWithError(ctx, env, errLang, { action: "premium_purchase" });
       }
     }
   });
@@ -712,7 +758,10 @@ async function handleLikeMessagePhoto(ctx: MyContext, env: Env): Promise<void> {
     await handleLikeMessageMedia(ctx, env, publicUrl, "image");
   } catch (error) {
     console.error("Like message photo error:", error);
-    await replyWithError(ctx, env, "en", { action: "like_message_photo" });
+    const errLang = ctx.from
+      ? await fetchUserLang(env, String(ctx.from.id))
+      : "en";
+    await replyWithError(ctx, env, errLang, { action: "like_message_photo" });
   }
 }
 
@@ -755,7 +804,10 @@ async function handleLikeMessageVideo(ctx: MyContext, env: Env): Promise<void> {
     await handleLikeMessageMedia(ctx, env, publicUrl, "video");
   } catch (error) {
     console.error("Like message video error:", error);
-    await replyWithError(ctx, env, "en", { action: "like_message_video" });
+    const errLang = ctx.from
+      ? await fetchUserLang(env, String(ctx.from.id))
+      : "en";
+    await replyWithError(ctx, env, errLang, { action: "like_message_video" });
   }
 }
 

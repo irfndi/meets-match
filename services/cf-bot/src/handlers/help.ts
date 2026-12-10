@@ -7,8 +7,8 @@ import { replyWithError } from "../lib/error-feedback.js";
 import type { Env } from "../index.js";
 
 export const helpCommand = async (ctx: MyContext, env: Env): Promise<void> => {
+  let lang: Language = "en";
   try {
-    let lang: Language = "en";
     if (ctx.from) {
       try {
         const res = await env.API_SERVICE.fetch(
@@ -42,13 +42,13 @@ export const helpCommand = async (ctx: MyContext, env: Env): Promise<void> => {
       reply_markup: getMainMenuKeyboard(),
     });
   } catch (error) {
-    await replyWithError(ctx, env, "en", { command: "help" }, error);
+    await replyWithError(ctx, env, lang, { command: "help" }, error);
   }
 };
 
 export const aboutCommand = async (ctx: MyContext, env: Env): Promise<void> => {
+  let lang: Language = "en";
   try {
-    let lang: Language = "en";
     if (ctx.from) {
       try {
         const res = await env.API_SERVICE.fetch(
@@ -88,6 +88,6 @@ export const aboutCommand = async (ctx: MyContext, env: Env): Promise<void> => {
       reply_markup: getMainMenuKeyboard(),
     });
   } catch (error) {
-    await replyWithError(ctx, env, "en", { command: "about" }, error);
+    await replyWithError(ctx, env, lang, { command: "about" }, error);
   }
 };

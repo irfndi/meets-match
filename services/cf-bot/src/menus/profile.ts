@@ -24,6 +24,30 @@ export function getProfileMenu(env: Env, mediaCount = 0) {
     .text("❌ Close", "profile:close");
 }
 
+/**
+ * Edit the current message in place, falling back to delete + fresh
+ * reply when the current message is a photo/video (editMessageText
+ * rejects it — the media manager is reached from a photo profile card).
+ */
+async function editMessageOrReplace(
+  ctx: MyContext,
+  text: string,
+  keyboard: InlineKeyboard,
+): Promise<void> {
+  try {
+    await ctx.editMessageText(text, {
+      parse_mode: "Markdown",
+      reply_markup: keyboard,
+    });
+  } catch {
+    await ctx.deleteMessage().catch(() => {});
+    await ctx.reply(text, {
+      parse_mode: "Markdown",
+      reply_markup: keyboard,
+    });
+  }
+}
+
 export async function handleProfileCallback(
   ctx: MyContext,
   env: Env,
@@ -94,6 +118,10 @@ export async function handleProfileCallback(
               { text: t("genderMaleButton", lang) },
               { text: t("genderFemaleButton", lang) },
             ],
+            [
+              { text: t("genderOtherButton", lang) },
+              { text: t("genderPreferNotButton", lang) },
+            ],
             [{ text: t("genericCancel", lang) }],
           ],
           resize_keyboard: true,
@@ -153,10 +181,11 @@ export async function handleProfileCallback(
             .text("📤 Upload Media", "media:upload")
             .row()
             .text("← Back to Profile", "media:back");
-          await ctx.editMessageText(t("mediaManagerEmpty", lang), {
-            parse_mode: "Markdown",
-            reply_markup: keyboard,
-          });
+          await editMessageOrReplace(
+            ctx,
+            t("mediaManagerEmpty", lang),
+            keyboard,
+          );
           await ctx.answerCallbackQuery().catch(() => {});
           return true;
         }
@@ -178,10 +207,7 @@ export async function handleProfileCallback(
         }
         keyboard.row().text("← Back to Profile", "media:back");
 
-        await ctx.editMessageText(msg, {
-          parse_mode: "Markdown",
-          reply_markup: keyboard,
-        });
+        await editMessageOrReplace(ctx, msg, keyboard);
         await ctx.answerCallbackQuery().catch(() => {});
         return true;
       }
@@ -301,10 +327,7 @@ export async function handleMediaCallback(
           .text(t("profileUploadMedia", lang), "media:upload")
           .row()
           .text(t("profileBackToProfile", lang), "media:back");
-        await ctx.editMessageText(t("mediaManagerEmpty", lang), {
-          parse_mode: "Markdown",
-          reply_markup: keyboard,
-        });
+        await editMessageOrReplace(ctx, t("mediaManagerEmpty", lang), keyboard);
       } else {
         const lines = freshMedia.map(
           (m, i) =>
@@ -321,10 +344,7 @@ export async function handleMediaCallback(
           keyboard.text(t("profileUploadMore", lang), "media:upload");
         }
         keyboard.row().text(t("profileBackToProfile", lang), "media:back");
-        await ctx.editMessageText(msg, {
-          parse_mode: "Markdown",
-          reply_markup: keyboard,
-        });
+        await editMessageOrReplace(ctx, msg, keyboard);
       }
 
       await ctx

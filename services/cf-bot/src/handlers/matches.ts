@@ -121,6 +121,7 @@ export const matchesCommand = async (
   ctx: MyContext,
   env: Env,
 ): Promise<void> => {
+  let lang: Language = "en";
   if (!ctx.from) {
     await ctx.reply(t("matchCouldNotIdentify", "en"));
     return;
@@ -144,7 +145,7 @@ export const matchesCommand = async (
       return;
     }
 
-    const lang = (user.language as Language) ?? "en";
+    lang = (user.language as Language) ?? "en";
     if (!isPhoneVerified(user)) {
       await promptPhoneVerification(ctx, env, lang);
       return;
@@ -280,7 +281,7 @@ export const matchesCommand = async (
     });
   } catch (error) {
     log.error("matchesCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "matches" });
+    await replyWithError(ctx, env, lang, { command: "matches" });
   }
 };
 
@@ -386,7 +387,7 @@ export const matchesCallbacks = async (
       .catch(() => {});
   } catch (error) {
     log.error("matchesCallbacks", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "matches_callback" });
+    await replyWithError(ctx, env, lang, { action: "matches_callback" });
     await ctx.answerCallbackQuery().catch(() => {});
   }
 };

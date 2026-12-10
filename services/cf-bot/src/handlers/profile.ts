@@ -21,6 +21,7 @@ export const profileCommand = async (
   ctx: MyContext,
   env: Env,
 ): Promise<void> => {
+  let lang: Language = "en";
   if (!ctx.from) {
     await ctx.reply(t("matchCouldNotIdentify", "en"));
     return;
@@ -34,7 +35,7 @@ export const profileCommand = async (
     }
 
     const { user } = result;
-    const lang: Language = (user.language as Language) ?? "en";
+    lang = (user.language as Language) ?? "en";
     const name = user.displayName || t("profileInterestsNotSet", lang);
     const computedAge =
       user.age ??
@@ -150,6 +151,6 @@ ${t("profileMediaLabel", lang, { value: mediaText })}`;
     }
   } catch (error) {
     log.error("profileCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "profile" });
+    await replyWithError(ctx, env, lang, { command: "profile" });
   }
 };

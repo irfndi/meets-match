@@ -2093,7 +2093,8 @@ export async function handleMatchReplyAction(
     return true;
   } catch (error) {
     log.error("handleMatchReplyAction", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "match_reply" }, error);
+    const errLang = await fetchUserLang(env, userId);
+    await replyWithError(ctx, env, errLang, { action: "match_reply" }, error);
     return true;
   }
 }
@@ -2164,7 +2165,10 @@ export const matchCallbacks = async (
   } catch (error) {
     log.error("matchCallbacks", "Unhandled error", undefined, error);
     const data = ctx.callbackQuery?.data;
-    await replyWithError(ctx, env, "en", {
+    const errLang = ctx.from
+      ? await fetchUserLang(env, String(ctx.from.id))
+      : "en";
+    await replyWithError(ctx, env, errLang, {
       action: data ? `callback:${data}` : "unknown_callback",
     });
     await ctx.answerCallbackQuery().catch(() => {});

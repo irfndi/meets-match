@@ -1027,7 +1027,7 @@ describe("premiumCallbacks", () => {
   });
 
   describe("unknown callback data", () => {
-    it("does nothing for unrecognised callback data", async () => {
+    it("answers with unknown action for unrecognised callback data", async () => {
       const ctx = mockCtx({
         callbackQuery: { id: "cb1", data: "unknown:action" },
       });
@@ -1038,7 +1038,9 @@ describe("premiumCallbacks", () => {
 
       await premiumCallbacks(ctx, env);
 
-      expect(ctx.answerCallbackQuery).not.toHaveBeenCalled();
+      // Regression: previously fell through with no answer, hanging the
+      // Telegram client spinner indefinitely.
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith("Unknown action.");
       expect(ctx.deleteMessage).not.toHaveBeenCalled();
       expect(ctx.reply).not.toHaveBeenCalled();
     });
