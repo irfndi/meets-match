@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { haversineDistanceKm } from "@meetsmatch/cf-shared";
 import type { KVNamespace } from "@cloudflare/workers-types";
 
 interface GeocodingAddress {
@@ -137,26 +138,11 @@ export class GeocodingService {
   }
 
   calculateDistance(a: Location, b: Location): number {
-    const R = 6371; // km
-    const dLat = ((b.latitude - a.latitude) * Math.PI) / 180;
-    const dLon = ((b.longitude - a.longitude) * Math.PI) / 180;
-    const lat1 = (a.latitude * Math.PI) / 180;
-    const lat2 = (b.latitude * Math.PI) / 180;
-    const sinDLat2 = Math.sin(dLat / 2);
-    const sinDLon2 = Math.sin(dLon / 2);
-    const c =
-      2 *
-      Math.atan2(
-        Math.sqrt(
-          sinDLat2 * sinDLat2 +
-            Math.cos(lat1) * Math.cos(lat2) * sinDLon2 * sinDLon2,
-        ),
-        Math.sqrt(
-          1 -
-            (sinDLat2 * sinDLat2 +
-              Math.cos(lat1) * Math.cos(lat2) * sinDLon2 * sinDLon2),
-        ),
-      );
-    return R * c;
+    return haversineDistanceKm(
+      a.latitude,
+      a.longitude,
+      b.latitude,
+      b.longitude,
+    );
   }
 }

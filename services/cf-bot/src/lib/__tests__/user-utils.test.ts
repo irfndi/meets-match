@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import * as fc from "fast-check";
+import { computeAgeFromBirthDate } from "@meetsmatch/cf-shared";
 import {
   getProfileCompleteness,
   ensureUserExists,
@@ -162,6 +164,46 @@ describe("parseBirthDate", () => {
 // isPhoneVerified
 // ================================================================
 
-// ================================================================
-// getDefaultPreferences
-// ================================================================
+describe("parseBirthDate validity fuzz", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-05-17T12:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Bug caught: impossible calendar dates (31.04, 29.02 non-leap)
+  // accepted, or valid dates rejected — corrupted ages flow into
+  // match age filters. Property: accepted output is always a real
+  // calendar date whose computed age passes the 12-80 gate.
+  it("never throws and only accepts real calendar dates in age range", () => {
+    fc.assert(
+      fc.property(
+        fc.tuple(
+          fc.integer({ min: 0, max: 35 }),
+          fc.integer({ min: 0, max: 15 }),
+          fc.integer({ min: 1950, max: 2020 }),
+        ),
+        ([day, month, year]) => {
+          const input = `${String(day).padStart(2, "0")}.${String(month).padStart(2, "0")}.${year}`;
+          const result = parseBirthDate(input);
+          if (result === null) return;
+          expect(result.day).toBe(day);
+          expect(result.month).toBe(month);
+          expect(result.year).toBe(year);
+          const date = new Date(result.year, result.month - 1, result.day);
+          expect(date.getFullYear()).toBe(result.year);
+          expect(date.getMonth()).toBe(result.month - 1);
+          expect(date.getDate()).toBe(result.day);
+          const age = computeAgeFromBirthDate(result.iso);
+          expect(age).toBeDefined();
+          expect(age!).toBeGreaterThanOrEqual(12);
+          expect(age!).toBeLessThanOrEqual(80);
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+});

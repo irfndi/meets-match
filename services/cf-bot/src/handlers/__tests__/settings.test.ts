@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import * as fc from "fast-check";
 import {
   handleAgeRangeCallback,
   handleDistanceCallback,
@@ -613,4 +614,84 @@ describe("Settings Handlers", () => {
   // =========================================================================
   // handleAgeRangeCallback — edge cases for age extremes
   // =========================================================================
+});
+
+// =========================================================================
+// Age-range callback bounds fuzz (forged/stale callback_data)
+// Bug caught: agerange:min/max accepted any integer (e.g. 9999),
+// persisting inverted/huge ranges that zero out match eligibility.
+// =========================================================================
+describe("handleAgeRangeCallback bounds fuzz", () => {
+  function makeAgeEnv(kv: ReturnType<typeof mockKV>) {
+    return {
+      KV: kv,
+      API_SERVICE: createMockApiService({
+        "/users/123": () => makeUserResponse({ age: 25 }),
+        "PUT:/users/123": () => makePutOkResponse(),
+      }),
+    };
+  }
+
+  it("min callback only saves state for ages in [12, 80]", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: -999, max: 99999 }), async (min) => {
+        const kv2 = mockKV();
+        const ctx2 = mockCtx({
+          editMessageText: vi.fn().mockResolvedValue(undefined),
+        });
+        const result = await handleAgeRangeCallback(
+          ctx2,
+          makeAgeEnv(kv2) as never,
+          `agerange:min:${min}`,
+        );
+        expect(result).toBe(true);
+        const raw = await kv2.get("conversation:123");
+        if (min >= 12 && min <= 80) {
+          expect(JSON.parse(raw!).data.min).toBe(min);
+        } else {
+          expect(raw).toBeNull();
+          expect(ctx2.answerCallbackQuery).toHaveBeenCalledWith(
+            "Age must be between 12 and 80.",
+          );
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("max callback only persists prefs within [max(min,12), 80]", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: -999, max: 99999 }), async (max) => {
+        const kv2 = mockKV();
+        await kv2.put(
+          "conversation:123",
+          JSON.stringify({
+            userId: "123",
+            field: "age-range",
+            step: 1,
+            data: { min: 20 },
+          }),
+        );
+        const ctx2 = mockCtx({
+          editMessageText: vi.fn().mockResolvedValue(undefined),
+        });
+        const result = await handleAgeRangeCallback(
+          ctx2,
+          makeAgeEnv(kv2) as never,
+          `agerange:max:${max}`,
+        );
+        expect(result).toBe(true);
+        const raw = await kv2.get("conversation:123");
+        if (max >= 20 && max <= 80) {
+          // Success clears conversation state.
+          expect(raw).toBeNull();
+        } else {
+          // Rejected: seeded state untouched, no preference write path.
+          expect(raw).not.toBeNull();
+          expect(JSON.parse(raw!).data.min).toBe(20);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
 });
