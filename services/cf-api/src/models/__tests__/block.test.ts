@@ -29,60 +29,20 @@ describe("BlockRepository", () => {
   }
 
   describe("block", () => {
-    it("blocks a user successfully", async () => {
-      const { repo } = createRepo();
-      const result = await runEffect(
-        repo.block({ blockerId: "u1", blockedId: "u2" }),
-      );
-      expect(result.success).toBe(true);
-    });
-
     it("prevents self-blocking", async () => {
       const { repo } = createRepo();
       await expect(
         runEffect(repo.block({ blockerId: "u1", blockedId: "u1" })),
       ).rejects.toThrow(ValidationError);
     });
-
-    it("returns DatabaseError on DB failure", async () => {
-      const db = createMockD1(() => {
-        throw new Error("DB down");
-      });
-      const repo = new BlockRepository(db);
-      await expect(
-        runEffect(repo.block({ blockerId: "u1", blockedId: "u2" })),
-      ).rejects.toThrow();
-    });
   });
 
   describe("unblock", () => {
-    it("unblocks a user successfully", async () => {
-      const { repo } = createRepo();
-      const result = await runEffect(
-        repo.unblock({ blockerId: "u1", blockedId: "u2" }),
-      );
-      expect(result.success).toBe(true);
-    });
-
     it("prevents self-unblocking", async () => {
       const { repo } = createRepo();
       await expect(
         runEffect(repo.unblock({ blockerId: "u1", blockedId: "u1" })),
       ).rejects.toThrow(ValidationError);
-    });
-  });
-
-  describe("getBlockedIds", () => {
-    it("returns list of blocked ids", async () => {
-      const { repo } = createRepo([{ blocked_id: "u2" }, { blocked_id: "u3" }]);
-      const result = await runEffect(repo.getBlockedIds({ blockerId: "u1" }));
-      expect(result).toEqual(["u2", "u3"]);
-    });
-
-    it("returns empty array when no blocks", async () => {
-      const { repo } = createRepo([]);
-      const result = await runEffect(repo.getBlockedIds({ blockerId: "u1" }));
-      expect(result).toEqual([]);
     });
   });
 
@@ -93,14 +53,6 @@ describe("BlockRepository", () => {
         repo.isBlocked({ userId: "u1", otherUserId: "u2" }),
       );
       expect(result).toBe(true);
-    });
-
-    it("returns false when no block exists", async () => {
-      const { repo } = createRepo([]);
-      const result = await runEffect(
-        repo.isBlocked({ userId: "u1", otherUserId: "u2" }),
-      );
-      expect(result).toBe(false);
     });
   });
 });

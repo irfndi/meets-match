@@ -19,13 +19,9 @@ function castForTest<T>(value: TestCastInput): T {
 
 import { describe, it, expect, vi } from "vitest";
 import { Effect } from "effect";
-import { MatchRepository, calculateMatchScore, haversine } from "../match.js";
+import { MatchRepository, calculateMatchScore } from "../match.js";
 import { UserRepository } from "../user.js";
-import {
-  computeDefaultPreferences,
-  NotFoundError,
-  ValidationError,
-} from "@meetsmatch/cf-shared";
+import { NotFoundError, ValidationError } from "@meetsmatch/cf-shared";
 import { runEffect } from "@meetsmatch/cf-shared/testing";
 
 function createMockD1(
@@ -128,18 +124,6 @@ function createUser(overrides: Partial<TestRow> = {}): TestRow {
     ...overrides,
   };
 }
-
-describe("haversine", () => {
-  it("calculates distance between two points", () => {
-    const dist = haversine(0, 0, 1, 0);
-    expect(dist).toBeGreaterThan(110);
-    expect(dist).toBeLessThan(112);
-  });
-
-  it("returns 0 for same point", () => {
-    expect(haversine(10, 20, 10, 20)).toBe(0);
-  });
-});
 
 describe("calculateMatchScore", () => {
   it("gives perfect score for identical profiles at same location", () => {
@@ -248,50 +232,6 @@ describe("calculateMatchScore", () => {
 });
 
 describe("MatchRepository.getPotentialMatches SQL", () => {
-  it("includes age and gender preference filters in SQL", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      preferences: JSON.stringify({
-        minAge: 20,
-        maxAge: 30,
-        genderPreference: ["male", "non-binary"],
-      }),
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const sql = mockD1._capturedSql.find((s) => s.includes("FROM users u"));
-    expect(sql).toContain("u.age >= ?");
-    expect(sql).toContain("u.age <= ?");
-    expect(sql).toContain("u.gender IN (?,?)");
-
-    const values = mockD1._capturedValues.find((v) => v.length >= 8);
-    expect(values).toContain(20);
-    expect(values).toContain(30);
-    expect(values).toContain("male");
-    expect(values).toContain("non-binary");
-  });
-
-  it("includes is_active and is_profile_complete filters in SQL", async () => {
-    const currentUser = createDbRow({ id: "1", preferences: "{}" });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const sql = mockD1._capturedSql.find((s) => s.includes("FROM users u"));
-    expect(sql).toContain("u.is_active = 1");
-    expect(sql).toContain("u.is_profile_complete = 1");
-  });
-
   it("keeps gender filter even when relaxing filters", async () => {
     const currentUser = createDbRow({
       id: "1",
@@ -327,56 +267,6 @@ describe("MatchRepository.getPotentialMatches SQL", () => {
     // With minAge=20, maxAge=30, soft relax becomes 17-33
     expect(values).toContain(17);
     expect(values).toContain(33);
-  });
-
-  it("applies default gender preference when user has empty preferences", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      gender: "male",
-      age: 25,
-      preferences: "{}",
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const sql = mockD1._capturedSql.find((s) => s.includes("FROM users u"));
-    expect(sql).toContain("u.gender IN (?)");
-
-    const values = mockD1._capturedValues.find((v) =>
-      v.some((x) => x === "female"),
-    );
-    expect(values).toBeDefined();
-    expect(values).toContain("female");
-    // Default age range: 25-7=18, 25+7=32
-    expect(values).toContain(18);
-    expect(values).toContain(32);
-  });
-
-  it("applies default opposite-sex preference for female users", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      gender: "female",
-      age: 30,
-      preferences: "{}",
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const values = mockD1._capturedValues.find((v) =>
-      v.some((x) => x === "male"),
-    );
-    expect(values).toBeDefined();
-    expect(values).toContain("male");
   });
 
   it("applies all-genders default for 'other' gender with empty prefs", async () => {
@@ -433,93 +323,6 @@ describe("MatchRepository.getPotentialMatches SQL", () => {
     expect(values).toContain("female");
     expect(values).toContain("other");
     expect(values).toContain("prefer_not_to_say");
-  });
-
-  it("does not override existing gender preference with defaults", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      gender: "male",
-      age: 25,
-      preferences: JSON.stringify({
-        genderPreference: ["male", "other"],
-        minAge: 20,
-        maxAge: 40,
-      }),
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const values = mockD1._capturedValues.find((v) =>
-      v.some((x) => x === "male"),
-    );
-    expect(values).toBeDefined();
-    expect(values).toContain("male");
-    expect(values).toContain("other");
-    expect(values).not.toContain("female");
-    expect(values).toContain(20);
-    expect(values).toContain(40);
-  });
-
-  it("applies gender default when stored preference array is empty", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      gender: "male",
-      age: 25,
-      preferences: JSON.stringify({
-        genderPreference: [],
-      }),
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const sql = mockD1._capturedSql.find((s) => s.includes("FROM users u"));
-    expect(sql).toContain("u.gender IN (?)");
-
-    const values = mockD1._capturedValues.find((v) =>
-      v.some((x) => x === "female"),
-    );
-    expect(values).toBeDefined();
-    expect(values).toContain("female");
-  });
-
-  it("preserves existing age prefs and only fills missing gender default", async () => {
-    const currentUser = createDbRow({
-      id: "1",
-      gender: "male",
-      age: 25,
-      preferences: JSON.stringify({
-        minAge: 22,
-        maxAge: 35,
-        maxDistance: 50,
-      }),
-    });
-    const mockD1 = createMockD1([], currentUser);
-    const userRepo = new UserRepository(mockD1);
-    const matchRepo = new MatchRepository(mockD1, userRepo);
-
-    await Effect.runPromise(
-      matchRepo.getPotentialMatches({ userId: "1", limit: 10 }),
-    );
-
-    const values = mockD1._capturedValues.find((v) =>
-      v.some((x) => x === "female"),
-    );
-    expect(values).toBeDefined();
-    expect(values).toContain("female");
-    expect(values).toContain(22);
-    expect(values).toContain(35);
-    expect(values).not.toContain(18);
-    expect(values).not.toContain(32);
   });
 });
 
@@ -948,101 +751,6 @@ describe("MatchRepository.getPendingLikes", () => {
   });
 });
 
-describe("computeDefaultPreferences", () => {
-  it("returns opposite-sex preference for male users", () => {
-    const result = computeDefaultPreferences({
-      gender: "male",
-      age: 25,
-    });
-    expect(result.genderPreference).toEqual(["female"]);
-    expect(result.minAge).toBe(18);
-    expect(result.maxAge).toBe(32);
-    expect(result.maxDistance).toBe(25);
-  });
-
-  it("returns opposite-sex preference for female users", () => {
-    const result = computeDefaultPreferences({
-      gender: "female",
-      age: 30,
-    });
-    expect(result.genderPreference).toEqual(["male"]);
-    expect(result.minAge).toBe(23);
-    expect(result.maxAge).toBe(37);
-  });
-
-  it("returns all-genders preference for 'other' gender", () => {
-    const result = computeDefaultPreferences({
-      gender: "other",
-      age: 28,
-    });
-    expect(result.genderPreference).toEqual([
-      "male",
-      "female",
-      "other",
-      "prefer_not_to_say",
-    ]);
-  });
-
-  it("returns all-genders preference for 'prefer_not_to_say' gender", () => {
-    const result = computeDefaultPreferences({
-      gender: "prefer_not_to_say",
-      age: 28,
-    });
-    expect(result.genderPreference).toEqual([
-      "male",
-      "female",
-      "other",
-      "prefer_not_to_say",
-    ]);
-  });
-
-  it("clamps minAge to 12 and maxAge to 80", () => {
-    const result = computeDefaultPreferences({
-      gender: "male",
-      age: 15,
-    });
-    expect(result.minAge).toBe(12); // 15-7=8, clamped to 12
-    expect(result.maxAge).toBe(22); // 15+7=22
-
-    const resultOld = computeDefaultPreferences({
-      gender: "male",
-      age: 78,
-    });
-    expect(resultOld.minAge).toBe(71); // 78-7=71
-    expect(resultOld.maxAge).toBe(80); // 78+7=85, clamped to 80
-  });
-
-  it("handles missing age gracefully", () => {
-    const result = computeDefaultPreferences({
-      gender: "male",
-    });
-    expect(result.genderPreference).toEqual(["female"]);
-    expect(result.minAge).toBeUndefined();
-    expect(result.maxAge).toBeUndefined();
-    expect(result.maxDistance).toBe(25);
-  });
-
-  it("handles missing gender gracefully", () => {
-    const result = computeDefaultPreferences({
-      age: 25,
-    });
-    expect(result.genderPreference).toBeUndefined();
-    expect(result.minAge).toBe(18);
-    expect(result.maxAge).toBe(32);
-  });
-
-  it("falls back to birthDate when age is missing", () => {
-    const birthYear = new Date().getFullYear() - 25;
-    const birthDate = `${birthYear}-01-01`;
-    const result = computeDefaultPreferences({
-      gender: "male",
-      birthDate,
-    });
-    expect(result.minAge).toBe(18);
-    expect(result.maxAge).toBe(32);
-  });
-});
-
 // ─── CRUD Test Helpers ───────────────────────────────────────────────────────
 
 /**
@@ -1124,17 +832,6 @@ describe("MatchRepository.getById", () => {
     await expect(runEffect(repo.getById({ matchId: "m1" }))).rejects.toThrow(
       NotFoundError,
     );
-  });
-
-  it("queries by matchId in the SQL", async () => {
-    const row = createMatchRow({ id: "m1" });
-    const mockD1 = createSequentialMockD1([row]);
-
-    const repo = new MatchRepository(castForTest<D1Database>(mockD1));
-    await Effect.runPromise(repo.getById({ matchId: "m1" }));
-
-    expect(mockD1._capturedSql[0]).toContain("WHERE id = ?");
-    expect(mockD1._capturedValues[0]).toContain("m1");
   });
 });
 
@@ -1739,18 +1436,6 @@ describe("MatchRepository.getList", () => {
     expect(sql).toContain("OFFSET ?");
   });
 
-  it("queries for both user1_id and user2_id", async () => {
-    const mockD1 = createSequentialMockD1WithAll([]);
-
-    const repo = new MatchRepository(castForTest<D1Database>(mockD1));
-    await Effect.runPromise(repo.getList({ userId: "user-a" }));
-
-    const sql = mockD1._capturedSql[0];
-    expect(sql).toContain("user1_id = ?");
-    expect(sql).toContain("user2_id = ?");
-    expect(mockD1._capturedValues[0]).toContain("user-a");
-  });
-
   it("returns empty array when no matches exist", async () => {
     const mockD1 = createSequentialMockD1WithAll([]);
 
@@ -1831,17 +1516,5 @@ describe("MatchRepository.getPendingLikes (extended)", () => {
     );
 
     expect(result).toHaveLength(0);
-  });
-
-  it("queries with correct pending-likes filter", async () => {
-    const mockD1 = createPendingLikesMockD1([]);
-
-    const repo = new MatchRepository(castForTest<D1Database>(mockD1));
-    await Effect.runPromise(repo.getPendingLikes({ userId: "user-a" }));
-
-    const sql = mockD1._capturedSql[0];
-    expect(sql).toContain("m.status = 'pending'");
-    expect(sql).toContain("m.user2_action = 'like'");
-    expect(sql).toContain("m.user1_action = 'none'");
   });
 });

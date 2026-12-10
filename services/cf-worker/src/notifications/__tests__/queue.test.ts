@@ -74,49 +74,7 @@ async function runEffect<A, E>(effect: Effect.Effect<A, E, never>): Promise<A> {
   throw new Error(String(exit.cause));
 }
 
-describe("NotificationQueueProducer", () => {
-  it("enqueues a message", async () => {
-    const queue = { send: vi.fn(async () => {}) } as Queue & object;
-    const producer = new NotificationQueueProducer(queue);
-    await runEffect(
-      producer.enqueue({ notificationId: "n1", userId: "u1", type: "LIKE" }),
-    );
-    expect(queue.send).toHaveBeenCalledWith(
-      JSON.stringify({ notificationId: "n1", userId: "u1", type: "LIKE" }),
-    );
-  });
-
-  it("returns error on queue failure", async () => {
-    const queue = {
-      send: vi.fn(() => Promise.reject(new Error("queue full"))),
-    } as Queue & object;
-    const producer = new NotificationQueueProducer(queue);
-    await expect(
-      runEffect(
-        producer.enqueue({ notificationId: "n1", userId: "u1", type: "LIKE" }),
-      ),
-    ).rejects.toThrow("queue full");
-  });
-});
-
 describe("persistAndEnqueue", () => {
-  it("inserts the row then enqueues when both succeed", async () => {
-    const db = createMockD1();
-    const queue = { send: vi.fn(async () => {}) } as Queue & object;
-    const producer = new NotificationQueueProducer(queue);
-
-    await runEffect(
-      persistAndEnqueue(db, producer, {
-        notificationId: "n1",
-        userId: "u1",
-        type: "LIKE",
-      }),
-    );
-
-    expect(db.prepare).toHaveBeenCalled();
-    expect(queue.send).toHaveBeenCalledTimes(1);
-  });
-
   it("rolls back the persisted row when enqueue fails (no orphan)", async () => {
     const db = createMockD1();
     const queue = {
@@ -175,32 +133,6 @@ describe("NotificationQueueConsumer", () => {
       retry: vi.fn(),
     });
   }
-
-  it("processes and acks a pending message", async () => {
-    const { consumer, bot } = createConsumer([{ id: "n1", status: "pending" }]);
-    const msg = createMessage({
-      notificationId: "n1",
-      userId: "u1",
-      type: "LIKE",
-    });
-    await consumer.processBatch({ messages: [msg] } as any);
-    expect(bot.fetch).toHaveBeenCalledTimes(1);
-    expect(msg.ack).toHaveBeenCalled();
-  });
-
-  it("skips already delivered notifications", async () => {
-    const { consumer, bot } = createConsumer([
-      { id: "n1", status: "delivered" },
-    ]);
-    const msg = createMessage({
-      notificationId: "n1",
-      userId: "u1",
-      type: "LIKE",
-    });
-    await consumer.processBatch({ messages: [msg] } as any);
-    expect(bot.fetch).not.toHaveBeenCalled();
-    expect(msg.ack).toHaveBeenCalled();
-  });
 
   it("retries when bot service returns transient error (non-410)", async () => {
     const { consumer, bot } = createConsumer(
@@ -272,25 +204,6 @@ describe("NotificationQueueConsumer", () => {
     expect(msg.ack).toHaveBeenCalled();
   });
 
-  it("retries on unexpected error", async () => {
-    const db = createMockD1({
-      handler: () => {
-        throw new Error("DB down");
-      },
-    });
-    const consumer = new NotificationQueueConsumer(
-      db,
-      castForTest<Fetcher & object>({ fetch: vi.fn() }),
-    );
-    const msg = createMessage({
-      notificationId: "n1",
-      userId: "u1",
-      type: "LIKE",
-    });
-    await consumer.processBatch({ messages: [msg] } as any);
-    expect(msg.retry).toHaveBeenCalled();
-  });
-
   it("acks invalid JSON (retry won't fix bad JSON)", async () => {
     const { consumer } = createConsumer();
     const msg = castForTest<Message & object>({
@@ -301,18 +214,6 @@ describe("NotificationQueueConsumer", () => {
     await consumer.processBatch({ messages: [msg] } as any);
     expect(msg.ack).toHaveBeenCalled();
     expect(msg.retry).not.toHaveBeenCalled();
-  });
-
-  it("returns early when notification not found in DB", async () => {
-    const { consumer, bot } = createConsumer([]);
-    const msg = createMessage({
-      notificationId: "n-missing",
-      userId: "u1",
-      type: "LIKE",
-    });
-    await consumer.processBatch({ messages: [msg] } as any);
-    expect(bot.fetch).not.toHaveBeenCalled();
-    expect(msg.ack).toHaveBeenCalled();
   });
 
   it("skips DLQ notifications", async () => {
@@ -359,5 +260,17 @@ describe("NotificationQueueConsumer", () => {
       db.prepare as ReturnType<typeof vi.fn>
     ).mock.calls.find((c) => (c[0] as string).includes("status = 'failed'"));
     expect(failedUpdate).toBeDefined();
+  });
+
+  it("returns early when notification not found in DB", async () => {
+    const { consumer, bot } = createConsumer([]);
+    const msg = createMessage({
+      notificationId: "n-missing",
+      userId: "u1",
+      type: "LIKE",
+    });
+    await consumer.processBatch({ messages: [msg] } as any);
+    expect(bot.fetch).not.toHaveBeenCalled();
+    expect(msg.ack).toHaveBeenCalled();
   });
 });

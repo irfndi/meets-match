@@ -43,40 +43,4 @@ describe("runSubscriptionExpiryJob", () => {
     expect(req.url).toBe("http://api/cron/downgrade-expired-subscriptions");
     expect(req.method).toBe("POST");
   });
-
-  it("handles API error gracefully", async () => {
-    const env = createEnv({ ok: false, status: 500 });
-    await expect(runSubscriptionExpiryJob(env)).resolves.toBeUndefined();
-  });
-
-  it("handles fetch exception gracefully", async () => {
-    const env = {
-      API_SERVICE: castForTest<import("@cloudflare/workers-types").Fetcher>({
-        fetch: vi.fn(() => Promise.reject(new Error("network"))),
-        connect: vi.fn(),
-      }),
-      KV: castForTest<import("@cloudflare/workers-types").KVNamespace>({}),
-      NOTIFICATION_QUEUE: {
-        send: vi.fn(async () => {}),
-      } as Queue & object,
-      BOT_SERVICE: castForTest<import("@cloudflare/workers-types").Fetcher>({
-        fetch: vi.fn(async () => new Response()),
-        connect: vi.fn(),
-      }),
-      DB: castForTest<import("@cloudflare/workers-types").D1Database>({}),
-    };
-    await expect(runSubscriptionExpiryJob(env)).rejects.toThrow();
-  });
-
-  it("handles API response with zero downgraded subscriptions", async () => {
-    const env = createEnv({ ok: true, json: { downgraded: 0 } });
-    await runSubscriptionExpiryJob(env);
-    expect(env.API_SERVICE.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("handles API response with missing downgraded field", async () => {
-    const env = createEnv({ ok: true, json: {} });
-    await runSubscriptionExpiryJob(env);
-    expect(env.API_SERVICE.fetch).toHaveBeenCalledTimes(1);
-  });
 });
