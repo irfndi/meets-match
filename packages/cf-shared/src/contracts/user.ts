@@ -112,6 +112,8 @@ export type User = typeof User.Type;
 
 export const GetUserRequest = Struct({
   userId: String,
+  /** Optional wire projection: only these User fields are returned. */
+  fields: optional(Array(String)),
 });
 export type GetUserRequest = typeof GetUserRequest.Type;
 

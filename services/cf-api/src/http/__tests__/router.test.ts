@@ -201,6 +201,20 @@ describe("ApiRouter", () => {
       expect(body.user).toBeDefined();
     });
 
+    it("projects GET /users/:id to requested fields only", async () => {
+      const response = await router.route(
+        new Request("http://api/users/123?fields=language,displayName"),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        user: Record<string, unknown>;
+      };
+      // Mock row populates displayName but not language/phoneNumber.
+      expect(Object.keys(body.user)).toEqual(["displayName"]);
+      expect(body.user).not.toHaveProperty("phoneNumber");
+      expect(body.user).not.toHaveProperty("preferences");
+    });
+
     it("routes POST /users", async () => {
       const response = await router.route(
         new Request("http://api/users", {

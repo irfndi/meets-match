@@ -235,7 +235,7 @@ export class ApiRouter {
           method === "POST":
           return this.handleUpdateLastRemindedAt(url.pathname);
         case url.pathname.startsWith("/users/") && method === "GET":
-          return this.handleGetUser(url.pathname);
+          return this.handleGetUser(url.pathname, url.searchParams);
         case url.pathname.startsWith("/users/") && method === "PUT":
           return this.handleUpdateUser(url.pathname, request);
         case url.pathname === "/matches" && method === "GET":
@@ -286,11 +286,26 @@ export class ApiRouter {
     return jsonResponse({ user: result }, 201);
   }
 
-  private async handleGetUser(path: string): Promise<Response> {
+  private async handleGetUser(
+    path: string,
+    searchParams?: URLSearchParams,
+  ): Promise<Response> {
     const userId = path.replace("/users/", "");
     try {
       const result = await runEffect(this.userRepo.getById({ userId }));
-      return jsonResponse({ user: result });
+      // BR: ?fields=language,mediaUrls projection — most callers read
+      // 1-3 fields but paid for the full ~1.7 kB user on every call.
+      const fieldsParam = searchParams?.get("fields");
+      if (!fieldsParam) {
+        return jsonResponse({ user: result });
+      }
+      const requested = new Set(
+        fieldsParam.split(",").map((field) => field.trim()),
+      );
+      const entries = Object.entries(result).filter(([key]) =>
+        requested.has(key),
+      );
+      return jsonResponse({ user: Object.fromEntries(entries) });
     } catch (error) {
       if (error instanceof NotFoundError)
         return jsonResponse({ error: error.message }, 404);

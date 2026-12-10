@@ -116,6 +116,13 @@ describe("getUser", () => {
     expect(req.url).toBe("http://api/users/u1");
   });
 
+  it("adds ?fields= projection to the URL when requested", async () => {
+    const { client, fetcher } = createClient(ok({ user: { language: "id" } }));
+    await client.getUser({ userId: "u1", fields: ["language"] });
+    const req = await getLastRequest(fetcher);
+    expect(req.url).toBe("http://api/users/u1?fields=language");
+  });
+
   it("throws Error with status code on failure", async () => {
     const { client } = createClient(err(404));
     await expect(client.getUser({ userId: "nope" })).rejects.toThrow(

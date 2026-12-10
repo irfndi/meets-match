@@ -557,6 +557,7 @@ function createBot(env: Env): Bot<MyContext> {
       const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
       const userRes = await client.getUser({
         userId: String(ctx.from?.id ?? ""),
+        fields: ["language"],
       });
       lang = (userRes.user?.language as Language) ?? "en";
     } catch {
