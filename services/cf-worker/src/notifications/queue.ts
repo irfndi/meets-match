@@ -384,6 +384,7 @@ function deliverOrMarkFailed(
             body: JSON.stringify({
               userId: body.userId,
               type: body.type,
+              notificationId: body.notificationId,
               payload: body.payload,
             }),
             headers: (() => {
