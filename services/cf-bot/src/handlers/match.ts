@@ -19,6 +19,10 @@ import {
   getDefaultPreferences,
 } from "../lib/user-utils.js";
 import { addNotification } from "../lib/notifications.js";
+import {
+  replyWithPhotoCached,
+  replyWithVideoCached,
+} from "../lib/telegram-media.js";
 import { replyWithError, recordActionJourney } from "../lib/error-feedback.js";
 import {
   getConversationState,
@@ -606,6 +610,7 @@ function buildChatLink(otherUser: MatchCandidate): string {
 
 async function sendMatchCard(
   ctx: MyContext,
+  env: Env,
   match: MatchCandidate,
   lang: Language,
   tier: string,
@@ -621,7 +626,7 @@ async function sendMatchCard(
 
   try {
     if (firstRenderable?.type === "image") {
-      await ctx.replyWithPhoto(firstRenderable.url, {
+      await replyWithPhotoCached(ctx, env.KV, firstRenderable.url, {
         caption: text,
         parse_mode: "MarkdownV2",
         reply_markup: inlineKeyboard,
@@ -629,7 +634,7 @@ async function sendMatchCard(
       return;
     }
     if (firstRenderable?.type === "video") {
-      await ctx.replyWithVideo(firstRenderable.url, {
+      await replyWithVideoCached(ctx, env.KV, firstRenderable.url, {
         caption: text,
         parse_mode: "MarkdownV2",
         reply_markup: inlineKeyboard,
@@ -691,7 +696,7 @@ export async function showNextMatch(
       return;
     }
 
-    await sendMatchCard(ctx, match, lang, queue.tier, queue.myLocation);
+    await sendMatchCard(ctx, env, match, lang, queue.tier, queue.myLocation);
   } catch {
     await replyWithError(ctx, env, lang, { action: "show_next_match" });
   }

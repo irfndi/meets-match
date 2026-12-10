@@ -22,6 +22,10 @@ import { t, escapeMd } from "../lib/i18n.js";
 import { type Language } from "../lib/i18n.js";
 import { ApiServiceClient } from "../services/api-client.js";
 import { replyWithError } from "../lib/error-feedback.js";
+import {
+  replyWithPhotoCached,
+  replyWithVideoCached,
+} from "../lib/telegram-media.js";
 
 /** Renderable fields of another user used when building match/chat cards. */
 interface OtherUser {
@@ -235,12 +239,12 @@ export const matchesCommand = async (
 
           try {
             if (firstRenderable?.type === "image") {
-              await ctx.replyWithPhoto(firstRenderable.url, {
+              await replyWithPhotoCached(ctx, env.KV, firstRenderable.url, {
                 caption: text,
                 parse_mode: "Markdown",
               });
             } else if (firstRenderable?.type === "video") {
-              await ctx.replyWithVideo(firstRenderable.url, {
+              await replyWithVideoCached(ctx, env.KV, firstRenderable.url, {
                 caption: text,
                 parse_mode: "Markdown",
               });
@@ -346,12 +350,12 @@ export const matchesCallbacks = async (
         const text = `${name}, ${age}${bio}${interests}`;
         try {
           if (firstRenderable?.type === "image") {
-            await ctx.replyWithPhoto(firstRenderable.url, {
+            await replyWithPhotoCached(ctx, env.KV, firstRenderable.url, {
               caption: text,
               reply_markup: keyboard,
             });
           } else if (firstRenderable?.type === "video") {
-            await ctx.replyWithVideo(firstRenderable.url, {
+            await replyWithVideoCached(ctx, env.KV, firstRenderable.url, {
               caption: text,
               reply_markup: keyboard,
             });

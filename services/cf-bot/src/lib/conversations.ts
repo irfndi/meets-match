@@ -11,6 +11,7 @@ import { getMainMenuKeyboard } from "./main-menu.js";
 import { t, type Language, type Translations } from "./i18n.js";
 import { InlineKeyboard, Keyboard } from "grammy";
 import { isBotBlockedError } from "./error-feedback.js";
+import { cacheTelegramFileId } from "./telegram-media.js";
 import {
   createLogger,
   buildMediaKey,
@@ -891,6 +892,9 @@ export async function handleMediaMessage(
 
     const result = (await apiResponse.json()) as { mediaUrls?: Array<unknown> };
     const newCount = result.mediaUrls?.length ?? currentCount + 1;
+    // BR: the upload-side file_id lets every later send of this media
+    // skip Telegram re-downloading it from R2 by URL.
+    await cacheTelegramFileId(env.KV, publicUrl, fileId);
     console.log(`[media] Registered in DB. User now has ${newCount}/3 media.`);
 
     const becameComplete = await checkAndUpdateProfileComplete(env, userId);

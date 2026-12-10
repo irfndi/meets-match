@@ -10,6 +10,10 @@ import {
 import { mdv2, t, type Language } from "../lib/i18n.js";
 import { createLogger } from "@meetsmatch/cf-shared";
 import { replyWithError } from "../lib/error-feedback.js";
+import {
+  replyWithPhotoCached,
+  replyWithVideoCached,
+} from "../lib/telegram-media.js";
 
 const log = createLogger("cf-bot");
 
@@ -112,13 +116,13 @@ ${t("profileMediaLabel", lang, { value: mediaText })}`;
 
     try {
       if (firstRenderable?.type === "image") {
-        await ctx.replyWithPhoto(firstRenderable.url, {
+        await replyWithPhotoCached(ctx, env.KV, firstRenderable.url, {
           caption: fullText,
           parse_mode: "MarkdownV2",
           reply_markup: keyboard,
         });
       } else if (firstRenderable?.type === "video") {
-        await ctx.replyWithVideo(firstRenderable.url, {
+        await replyWithVideoCached(ctx, env.KV, firstRenderable.url, {
           caption: fullText,
           parse_mode: "MarkdownV2",
           reply_markup: keyboard,
