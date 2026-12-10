@@ -26,6 +26,16 @@ export class BlockRepository {
           )
           .bind(req.blockerId, req.blockedId)
           .run();
+        // Dissolve any existing match between the pair so it disappears
+        // from both users' match lists immediately (previously block
+        // only inserted the row and MATCHED rows kept listing).
+        await this.db
+          .prepare(
+            `UPDATE matches SET status = 'rejected', updated_at = CURRENT_TIMESTAMP
+             WHERE (user1_id = ? AND user2_id = ?) OR (user1_id = ? AND user2_id = ?)`,
+          )
+          .bind(req.blockerId, req.blockedId, req.blockedId, req.blockerId)
+          .run();
         return { success: true };
       },
       catch: (error) =>

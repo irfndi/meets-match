@@ -18,7 +18,10 @@ import {
   isBirthdayToday,
   getDefaultPreferences,
 } from "../lib/user-utils.js";
-import { addNotification } from "../lib/notifications.js";
+import {
+  addNotification,
+  removeNotificationsFrom,
+} from "../lib/notifications.js";
 import {
   replyWithPhotoCached,
   replyWithVideoCached,
@@ -857,8 +860,17 @@ async function handleMatchAction(
     const status = await getInteractionStatus(env, userId);
     const tier = status?.tier ?? "free";
 
-    // Only enforce limits when we have valid status data (fail-open on API errors)
-    if (status && action === "skip" && tier === "free") {
+    // Fail closed when status is unavailable: limits are enforced here
+    // and server-side; proceeding blind would bypass the daily caps
+    // (server enforcement is the backstop, this avoids wasted calls).
+    if (!status) {
+      await ctx.reply(t("matchError", lang), {
+        reply_markup: getMainMenuKeyboard(),
+      });
+      return;
+    }
+
+    if (action === "skip" && tier === "free") {
       const keyboard = new InlineKeyboard()
         .text("👑 Get Premium", "premium:show")
         .row()
@@ -870,11 +882,7 @@ async function handleMatchAction(
       return;
     }
 
-    if (
-      status &&
-      (action === "like" || action === "dislike") &&
-      tier === "free"
-    ) {
+    if ((action === "like" || action === "dislike") && tier === "free") {
       if (action === "like" && (status.likesRemaining ?? 0) <= 0) {
         const keyboard = new InlineKeyboard()
           .text("👑 Get Premium", "premium:show")
@@ -998,8 +1006,13 @@ async function handleMatchAction(
     }
 
     // --- One-by-one flow: mark current match as acted and show next ---
+    // Only advance when the acted target is the queue head: stale-card
+    // taps and like-backs from the likes list must not skip the current
+    // card or corrupt lastAction.
     const queue = await getMatchQueue(env.KV, userId);
-    if (queue) {
+    const isQueueHead =
+      queue && String(queue.matches[queue.index]?.id) === String(targetUserId);
+    if (queue && isQueueHead) {
       await setLastAction(env.KV, userId, {
         matchId,
         targetUserId,
@@ -1350,7 +1363,13 @@ export async function startLikeMessageConversation(
   try {
     // Check interaction limits
     const status = await getInteractionStatus(env, userId);
-    if ((status?.likesRemaining ?? 0) <= 0 && status?.tier === "free") {
+    if (!status) {
+      await ctx.reply(t("matchError", lang), {
+        reply_markup: getMainMenuKeyboard(),
+      });
+      return;
+    }
+    if (status.likesRemaining <= 0 && status.tier === "free") {
       const keyboard = new InlineKeyboard()
         .text("👑 Get Premium", "premium:show")
         .row()
@@ -1507,7 +1526,16 @@ export async function handleLikeMessageConversation(
 
     // Advance queue
     const queue = await getMatchQueue(env.KV, userId);
-    if (queue) {
+    if (
+      queue &&
+      String(queue.matches[queue.index]?.id) === String(targetUserId)
+    ) {
+      await setLastAction(env.KV, userId, {
+        matchId,
+        targetUserId,
+        action: "like",
+        timestamp: new Date().toISOString(),
+      });
       queue.index++;
       await setMatchQueue(env.KV, userId, queue);
       await showNextMatch(ctx, env, userId, lang);
@@ -1629,7 +1657,16 @@ export async function handleLikeMessageMedia(
     }
 
     const queue = await getMatchQueue(env.KV, userId);
-    if (queue) {
+    if (
+      queue &&
+      String(queue.matches[queue.index]?.id) === String(targetUserId)
+    ) {
+      await setLastAction(env.KV, userId, {
+        matchId,
+        targetUserId,
+        action: "like",
+        timestamp: new Date().toISOString(),
+      });
       queue.index++;
       await setMatchQueue(env.KV, userId, queue);
       await showNextMatch(ctx, env, userId, lang);
@@ -2213,8 +2250,22 @@ async function handleBlock(
       return;
     }
 
-    // Step 2: Clean up UI — each step is independent, failures are non-fatal
-    await clearMatchQueue(env.KV, userId).catch(() => {});
+    // Step 2: Clean up UI — each step is independent, failures are non-fatal.
+    // Remove only the blocked user from the queue (clearing the whole
+    // queue also broke the show-next step below, which read the cleared
+    // queue and always landed on the no-matches reply).
+    const queue = await getMatchQueue(env.KV, userId);
+    if (queue) {
+      const blockedIndex = queue.matches.findIndex(
+        (m) => String(m.id) === String(targetUserId),
+      );
+      if (blockedIndex >= 0) {
+        queue.matches = queue.matches.filter((_, i) => i !== blockedIndex);
+        if (blockedIndex < queue.index) queue.index--;
+        await setMatchQueue(env.KV, userId, queue);
+      }
+    }
+    await removeNotificationsFrom(env, userId, targetUserId).catch(() => {});
     await ctx.deleteMessage().catch(() => {});
 
     await ctx.reply(

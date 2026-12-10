@@ -114,6 +114,13 @@ export class MatchRepository {
           sql += " AND status = ?";
           values.push(req.status);
         }
+        // Blocked pairs never list, even for pre-block MATCHED rows.
+        sql += ` AND NOT EXISTS (
+          SELECT 1 FROM blocks b
+          WHERE (b.blocker_id = ? AND b.blocked_id = CASE WHEN user1_id = ? THEN user2_id ELSE user1_id END)
+             OR (b.blocker_id = CASE WHEN user1_id = ? THEN user2_id ELSE user1_id END AND b.blocked_id = ?)
+        )`;
+        values.push(req.userId, req.userId, req.userId, req.userId);
         sql += " ORDER BY created_at DESC";
         if (req.limit) {
           sql += " LIMIT ?";
@@ -275,6 +282,21 @@ export class MatchRepository {
           }
         }
 
+        // Daily-limit enforcement server-side (bot pre-check is bypassable
+        // via stale cards/direct API calls). Mirrors the blockRepo
+        // optional-dependency pattern when userRepo is present.
+        if (this.userRepo) {
+          const status = await Effect.runPromise(
+            this.userRepo.getInteractionStatus(req.userId),
+          ).catch(() => null);
+          if (status?.tier === "free" && status.likesRemaining <= 0) {
+            throw new ValidationError(
+              "likesRemaining",
+              "Daily like limit reached",
+            );
+          }
+        }
+
         // Build update fields
         const updates: string[] = [`${actionCol} = 'like'`];
         const values: unknown[] = [];
@@ -357,6 +379,17 @@ export class MatchRepository {
             throw new ValidationError(
               "blocked",
               "Cannot interact with a blocked user",
+            );
+          }
+        }
+        if (this.userRepo) {
+          const status = await Effect.runPromise(
+            this.userRepo.getInteractionStatus(req.userId),
+          ).catch(() => null);
+          if (status?.tier === "free" && status.dislikesRemaining <= 0) {
+            throw new ValidationError(
+              "dislikesRemaining",
+              "Daily dislike limit reached",
             );
           }
         }
