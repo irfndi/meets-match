@@ -135,6 +135,7 @@ export const settingsCommand = async (
   env: Env,
 ): Promise<void> => {
   if (!ctx.from) return;
+  let lang: Language = "en";
 
   try {
     const result = await ensureUserExists(ctx, env);
@@ -144,7 +145,7 @@ export const settingsCommand = async (
     }
 
     const userId = String(ctx.from.id);
-    const lang = (result.user.language as Language) ?? DEFAULT_LANGUAGE;
+    lang = (result.user.language as Language) ?? DEFAULT_LANGUAGE;
     const rawPrefs = await fetchUserPreferences(env, userId);
     const defaults = getDefaultPreferences({
       age: result.user.age,
@@ -187,7 +188,7 @@ export const settingsCommand = async (
     });
   } catch (error) {
     log.error("settingsCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "settings" });
+    await replyWithError(ctx, env, lang, { command: "settings" });
   }
 };
 
@@ -198,6 +199,7 @@ export const settingsCallbacks = async (
   if (!ctx.from || !ctx.callbackQuery?.data) return;
   const userId = String(ctx.from.id);
   const data = ctx.callbackQuery.data;
+  let lang: Language = "en";
 
   try {
     // Fetch user once for language and defaults
@@ -211,7 +213,6 @@ export const settingsCallbacks = async (
     );
     let userData: User | undefined;
     let userAge = 25;
-    let lang: Language = "en";
     if (userRes.ok) {
       const json = (await userRes.json()) as { user?: User };
       userData = json.user;
@@ -269,7 +270,7 @@ export const settingsCallbacks = async (
     }
   } catch (error) {
     log.error("settingsCallbacks", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "settings_callback" });
+    await replyWithError(ctx, env, lang, { action: "settings_callback" });
     await ctx.answerCallbackQuery().catch(() => {});
   }
 };
@@ -282,6 +283,7 @@ export async function handleAgeRangeCallback(
   if (!ctx.from) return false;
   const userId = String(ctx.from.id);
 
+  let lang: Language = "en";
   try {
     // Fetch user age for dynamic grid
     const userRes = await env.API_SERVICE.fetch(
@@ -293,7 +295,6 @@ export async function handleAgeRangeCallback(
       }),
     );
     let userAge = 25;
-    let lang: Language = "en";
     let userData: { user?: User } | undefined;
     if (userRes.ok) {
       userData = (await userRes.json()) as { user?: User };
@@ -411,7 +412,7 @@ export async function handleAgeRangeCallback(
     return false;
   } catch (error) {
     log.error("handleAgeRangeCallback", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "age_range_callback" });
+    await replyWithError(ctx, env, lang, { action: "age_range_callback" });
     return false;
   }
 }
@@ -424,6 +425,7 @@ export async function handleDistanceCallback(
   if (!ctx.from) return false;
   const userId = String(ctx.from.id);
 
+  let lang: Language = "en";
   try {
     const userRes = await env.API_SERVICE.fetch(
       new Request(`http://api/users/${userId}`, {
@@ -433,7 +435,6 @@ export async function handleDistanceCallback(
           : undefined,
       }),
     );
-    let lang: Language = "en";
     let userData: { user?: User } | undefined;
     if (userRes.ok) {
       userData = (await userRes.json()) as { user?: User };
@@ -485,7 +486,7 @@ export async function handleDistanceCallback(
     return false;
   } catch (error) {
     log.error("handleDistanceCallback", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "distance_callback" });
+    await replyWithError(ctx, env, lang, { action: "distance_callback" });
     return false;
   }
 }
@@ -498,6 +499,7 @@ export async function handleGenderPrefCallback(
   if (!ctx.from) return false;
   const userId = String(ctx.from.id);
 
+  let lang: Language = "en";
   try {
     const userRes = await env.API_SERVICE.fetch(
       new Request(`http://api/users/${userId}`, {
@@ -507,7 +509,6 @@ export async function handleGenderPrefCallback(
           : undefined,
       }),
     );
-    let lang: Language = "en";
     let existing: Preferences | undefined;
     if (userRes.ok) {
       const userData = (await userRes.json()) as { user?: User };
@@ -559,7 +560,7 @@ export async function handleGenderPrefCallback(
     return true;
   } catch (error) {
     log.error("handleGenderPrefCallback", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "gender_pref_callback" });
+    await replyWithError(ctx, env, lang, { action: "gender_pref_callback" });
     return false;
   }
 }

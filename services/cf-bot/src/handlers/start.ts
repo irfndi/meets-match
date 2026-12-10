@@ -74,6 +74,7 @@ async function setUserLanguage(
 }
 
 export const startCommand = async (ctx: MyContext, env: Env): Promise<void> => {
+  let lang: Language = "en";
   try {
     if (!ctx.from) {
       await ctx.reply(t("welcomeNew"));
@@ -87,7 +88,7 @@ export const startCommand = async (ctx: MyContext, env: Env): Promise<void> => {
     }
 
     const { user, created } = result;
-    const lang = (user.language as Language) ?? DEFAULT_LANGUAGE;
+    lang = (user.language as Language) ?? DEFAULT_LANGUAGE;
 
     // Handle referral code from deep link: /start ref_XXXXXX
     const startPayload = ctx.message?.text?.replace("/start", "").trim() ?? "";
@@ -133,7 +134,7 @@ export const startCommand = async (ctx: MyContext, env: Env): Promise<void> => {
     });
   } catch (error) {
     log.error("startCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "start" });
+    await replyWithError(ctx, env, lang, { command: "start" });
   }
 };
 

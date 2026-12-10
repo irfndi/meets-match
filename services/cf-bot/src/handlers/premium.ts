@@ -157,6 +157,7 @@ export const premiumCommand = async (
   env: Env,
 ): Promise<void> => {
   if (!ctx.from) return;
+  let lang: Language = "en";
 
   try {
     const result = await ensureUserExists(ctx, env);
@@ -166,7 +167,7 @@ export const premiumCommand = async (
     }
 
     const userId = String(ctx.from.id);
-    const lang: Language = (result.user.language as Language) ?? "en";
+    lang = (result.user.language as Language) ?? "en";
     const status = await getInteractionStatus(env, userId);
     const tier = status?.tier ?? "free";
 
@@ -288,7 +289,7 @@ export const premiumCommand = async (
     await ctx.reply(msg, { parse_mode: "Markdown", reply_markup: keyboard });
   } catch (error) {
     log.error("premiumCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "premium" });
+    await replyWithError(ctx, env, lang, { command: "premium" });
   }
 };
 
@@ -297,6 +298,7 @@ export const referralCommand = async (
   env: Env,
 ): Promise<void> => {
   if (!ctx.from) return;
+  let lang: Language = "en";
 
   try {
     const result = await ensureUserExists(ctx, env);
@@ -306,7 +308,7 @@ export const referralCommand = async (
     }
 
     const userId = String(ctx.from.id);
-    const lang: Language = (result.user.language as Language) ?? "en";
+    lang = (result.user.language as Language) ?? "en";
     const info = await getReferralInfo(env, userId);
     const botUsername = await getBotUsername(ctx);
     const code = info?.code;
@@ -350,7 +352,7 @@ export const referralCommand = async (
     await ctx.reply(msg, { parse_mode: "Markdown", reply_markup: keyboard });
   } catch (error) {
     log.error("referralCommand", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { command: "referral" });
+    await replyWithError(ctx, env, lang, { command: "referral" });
   }
 };
 
@@ -393,9 +395,13 @@ export const premiumCallbacks = async (
       await ctx.answerCallbackQuery().catch(() => {});
       return;
     }
+
+    const lang = await fetchUserLang(env, String(ctx.from.id));
+    await ctx.answerCallbackQuery(t("unknownAction", lang)).catch(() => {});
   } catch (error) {
     log.error("premiumCallbacks", "Unhandled error", undefined, error);
-    await replyWithError(ctx, env, "en", { action: "premium_callback" });
+    const lang = await fetchUserLang(env, String(ctx.from.id));
+    await replyWithError(ctx, env, lang, { action: "premium_callback" });
     await ctx.answerCallbackQuery().catch(() => {});
   }
 };

@@ -229,6 +229,10 @@ function buildStepKeyboard(
             { text: t("genderMaleButton", lang) },
             { text: t("genderFemaleButton", lang) },
           ],
+          [
+            { text: t("genderOtherButton", lang) },
+            { text: t("genderPreferNotButton", lang) },
+          ],
           [{ text: t("genericCancel", lang) }],
         ],
       };
@@ -1074,6 +1078,8 @@ async function handleGenderConversation(
   const genderMap: Record<string, string> = {};
   genderMap[t("genderMaleButton", lang)] = "male";
   genderMap[t("genderFemaleButton", lang)] = "female";
+  genderMap[t("genderOtherButton", lang)] = "other";
+  genderMap[t("genderPreferNotButton", lang)] = "prefer_not_to_say";
   const gender = genderMap[text];
   if (!gender) {
     await ctx.reply(t("genderInvalid", lang));
