@@ -53,7 +53,7 @@ The entire application runs on **Cloudflare Workers** as three independently dep
 - **Testing**: Vitest (^4.1.10) with `@vitest/coverage-v8`, `fast-check` for property-based tests
 - **Lint**: Oxlint (^1.77.0) with the `effecttsgo` plugin — type-aware linting patched by `@effect/tsgo` (see `.oxlintrc.json`)
 - **Format**: Oxfmt (^0.63.0) with `.oxfmtrc.json` (prettier-compatible defaults)
-- **Type checking**: `tsgo` (fast, per project) and `tsc --build --force` (safe)
+- **Type checking**: `tsc` incremental per project (fast) and `tsc --build --force` (safe)
 - **Version Generation**: Custom `scripts/generate-version.ts` (git tag or short hash)
 
 ## Project Structure
@@ -136,7 +136,7 @@ pnpm format:check    # oxfmt verify
 make lint
 
 # Type checking
-pnpm typecheck:fast   # tsgo --noEmit per project (fast)
+pnpm typecheck:fast   # tsc --noEmit per project (fast)
 pnpm typecheck:safe   # tsc --build --force (safe, slow)
 make typecheck
 
@@ -166,7 +166,7 @@ make db-check     # Verify local D1 connectivity (wrangler, dev tooling only)
 
 ### Effect v4 notes
 
-- The repo runs `effect@4.0.0-rc.109` and `alchemy@2.0.0-beta.72`. Bump `effect`, `@effect/platform-*`, and `alchemy` together, and verify `pnpm exec alchemy --help` still works (alchemy's `effect` peer range is `>=4.0.0-beta.105`).
+- The repo runs `effect@4.2.1` and `alchemy@2.0.0-beta.88`. Bump `effect`, `@effect/platform-*`, and `alchemy` together, and verify `pnpm exec alchemy --help` still works (alchemy beta.88 peers `effect ~4.2.0`). Note beta.88 uses state-store v9 — bootstrap existing stores before first deploy (see stage-5 PR).
 - Oxlint, `@oxlint/plugins`, and `oxlint-tsgolint` are exact-pinned as a set to the versions `@effect/tsgo` supports (currently oxlint `1.97.0` + tsgolint `7.0.2009` with `@effect/tsgo@0.76.2`). Bump the trio together when tsgo adds support for a newer oxlint; do not widen to `^` ranges (tsgo only ships artifacts for specific oxlint versions).
 - v3→v4 renames used across the code: `Effect.either`→`Effect.result`, `Effect.catchAll`→`Effect.catch`, `Effect.orElse`→`Effect.catch`/`Effect.matchEffect`, `Cause.failureOption`→`Cause.findErrorOption`, `Schema.Literal(a,b)`→`Schema.Literals([a,b])`, `Schema.filter`→`Schema.check(Schema.makeFilter(...))`, `ConfigProvider.fromMap`→`ConfigProvider.fromUnknown`, `Layer.setConfigProvider`→`ConfigProvider.layer`, `effect/Either`→`effect/Result`, `effect/ParseResult`→`effect/SchemaIssue`, `Context.Tag`→`Context.Service`.
 - The `effecttsgo` oxlint plugin flags v3 APIs against the v4 surface (`outdated-api`) — treat its warnings as errors.
