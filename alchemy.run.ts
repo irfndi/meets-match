@@ -1,4 +1,4 @@
-import * as Cloudflare from "alchemy/Cloudflare";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Stack, Stage } from "alchemy";
 import { Config, Effect, Redacted } from "effect";
 
@@ -65,13 +65,13 @@ export default Stack(
     // for local service-binding-only traffic. The cf-api router also
     // fails closed in production if this is ever empty at runtime.
     const apiSecret = isProd
-      ? Config.redacted("API_SECRET")
-      : Config.redacted("API_SECRET").pipe(
+      ? Config.Redacted("API_SECRET")
+      : Config.Redacted("API_SECRET").pipe(
           Config.withDefault(Redacted.make("")),
         );
     // Human-admin secret (error-report status endpoint only). Optional
     // binding; the endpoint fails closed (503) when unset.
-    const adminSecret = Config.redacted("ADMIN_SECRET").pipe(
+    const adminSecret = Config.Redacted("ADMIN_SECRET").pipe(
       Config.withDefault(Redacted.make("")),
     );
 
@@ -106,10 +106,10 @@ export default Stack(
       ENVIRONMENT: environment,
       // Each stage talks to its own Telegram bot: prod uses BOT_TOKEN, dev
       // uses BOT_TOKEN_DEV so the staging bot never replies as the prod bot.
-      BOT_TOKEN: Config.redacted(isProd ? "BOT_TOKEN" : "BOT_TOKEN_DEV"),
+      BOT_TOKEN: Config.Redacted(isProd ? "BOT_TOKEN" : "BOT_TOKEN_DEV"),
       TELEGRAM_WEBHOOK_SECRET: isProd
-        ? Config.redacted("TELEGRAM_WEBHOOK_SECRET")
-        : Config.redacted("TELEGRAM_WEBHOOK_SECRET").pipe(
+        ? Config.Redacted("TELEGRAM_WEBHOOK_SECRET")
+        : Config.Redacted("TELEGRAM_WEBHOOK_SECRET").pipe(
             Config.withDefault(Redacted.make("")),
           ),
       API_SECRET: apiSecret,

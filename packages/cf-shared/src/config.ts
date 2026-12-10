@@ -1,7 +1,7 @@
 import { Config, Effect } from "effect";
 
 export const AppConfig = Config.all({
-  environment: Config.string("ENVIRONMENT").pipe(
+  environment: Config.String("ENVIRONMENT").pipe(
     Config.withDefault("development"),
   ),
 });
