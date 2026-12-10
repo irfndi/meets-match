@@ -21,7 +21,10 @@ function mockKV(initial: Record<string, string> = {}) {
   };
 }
 
-function mockCtx(photoResult?: unknown, videoResult?: unknown) {
+function mockCtx(
+  photoResult?: { photo: Array<{ file_id: string }> },
+  videoResult?: { video: { file_id: string } },
+) {
   return {
     replyWithPhoto: vi.fn(async () => photoResult),
     replyWithVideo: vi.fn(async () => videoResult),
