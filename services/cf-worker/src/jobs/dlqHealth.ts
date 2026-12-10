@@ -1,6 +1,10 @@
 import { Effect } from "effect";
 import type { Env } from "../index.js";
 import { createLogger } from "@meetsmatch/cf-shared";
+import {
+  NotificationQueueProducer,
+  sweepPendingNotifications,
+} from "../notifications/queue.js";
 
 const log = createLogger("cf-worker.dlqHealth");
 
@@ -50,6 +54,19 @@ export async function runDLQHealthCheck(env: Env): Promise<void> {
   );
 
   try {
+    // Re-drive orphaned pending rows (producer crash between INSERT
+    // and queue.send) — runs on this job's 5-minute cadence.
+    const swept = await sweepPendingNotifications(
+      env.DB,
+      new NotificationQueueProducer(env.NOTIFICATION_QUEUE),
+    );
+    if (swept > 0) {
+      log.info(
+        "runDLQHealthCheck",
+        `Swept ${swept} orphaned pending notification(s)`,
+      );
+    }
+
     await Effect.runPromise(effect);
   } catch (error) {
     log.error(

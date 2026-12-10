@@ -15,6 +15,7 @@ describe("runDLQHealthCheck", () => {
         const c = isExpired ? (counts.expired ?? 0) : (counts.dlq ?? 0);
         return {
           first: vi.fn(async () => ({ c })),
+          all: vi.fn(async () => ({ results: [] })),
           bind: vi.fn(() => ({
             first: vi.fn(async () => ({ c })),
             all: vi.fn(async () => ({ results: [] })),
@@ -53,4 +54,5 @@ describe("runDLQHealthCheck", () => {
     await runDLQHealthCheck(env);
     expect(env.DB.prepare).toHaveBeenCalled();
   });
+
 });

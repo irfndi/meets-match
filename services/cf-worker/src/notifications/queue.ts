@@ -168,6 +168,56 @@ export function persistAndEnqueue(
   });
 }
 
+interface PendingRow {
+  id: string;
+  user_id: string;
+  type: string;
+  payload: string | null;
+}
+
+/**
+ * Re-drives orphaned 'pending' rows whose enqueue never happened
+ * (producer crash between INSERT and queue.send — see
+ * formal/notifications NoOrphanPending). Sends queue copies for rows
+ * pending over 5 minutes; the consumer's atomic claim + terminal
+ * short-circuits make re-drives of already-delivered rows harmless.
+ * Returns the number of messages successfully re-enqueued.
+ */
+export async function sweepPendingNotifications(
+  db: D1Database,
+  producer: NotificationQueueProducer,
+): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, user_id, type, payload FROM notifications
+       WHERE status = 'pending' AND created_at < datetime('now', '-5 minutes')
+       LIMIT 100`,
+    )
+    .all<PendingRow>();
+  let swept = 0;
+  for (const row of results ?? []) {
+    // Stored payloads are JSON text; the queue message carries an object.
+    let payload: NotificationMessage["payload"];
+    if (row.payload) {
+      try {
+        payload = JSON.parse(String(row.payload)) as NotificationMessage["payload"];
+      } catch {
+        payload = undefined;
+      }
+    }
+    const exit = await Effect.runPromiseExit(
+      producer.enqueue({
+        notificationId: String(row.id),
+        userId: String(row.user_id),
+        type: String(row.type),
+        payload,
+      }),
+    );
+    if (exit._tag === "Success") swept++;
+  }
+  return swept;
+}
+
 export class NotificationQueueConsumer {
   constructor(
     private readonly db: Db,
@@ -287,22 +337,39 @@ function deliverOrMarkFailed(
 ): Effect.Effect<void, Error, never> {
   return Effect.gen(function* () {
     // Atomic claim: only one consumer can transition a row from a retryable
-    // status ('pending' or 'failed') into 'processing'. Any concurrent
-    // consumer sees zero rows affected and bails out.
+    // status ('pending' or 'failed') into 'processing'. A row stuck in
+    // 'processing' for over 2 minutes (holder crashed mid-delivery) is
+    // reclaimable — this closes the lost-notification window proven by
+    // formal/notifications/NotificationQueue.tla.
     const claim = yield* dbRunWithChanges(
       db,
-      "UPDATE notifications SET status = 'processing', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('pending', 'failed')",
+      "UPDATE notifications SET status = 'processing', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND (status IN ('pending', 'failed') OR (status = 'processing' AND updated_at < datetime('now', '-2 minutes')))",
       notificationId,
     );
 
     if (claim.changes === 0) {
-      // Another consumer has already claimed this row, or it's no longer in a
-      // retryable state. Acknowledge the duplicate delivery so it isn't retried.
-      log.info(
-        "deliverOrMarkFailed",
-        `Skipping ${notificationId} — already claimed by another consumer`,
+      // Either a concurrent consumer holds the claim, the row is stuck
+      // in 'processing' (not yet stale), or it reached a terminal state
+      // between our SELECT and the claim. Ack only terminal states;
+      // otherwise fail so the message is retried/redelivered instead of
+      // being acked away while its owner may be gone (formal finding).
+      const current = yield* dbFirst(
+        db,
+        "SELECT * FROM notifications WHERE id = ?",
+        notificationId,
       );
-      return;
+      if (current?.status === "delivered" || current?.status === "dlq") {
+        log.info(
+          "deliverOrMarkFailed",
+          `Skipping ${notificationId} — already ${current.status}`,
+        );
+        return;
+      }
+      return yield* Effect.fail(
+        new Error(
+          `notification ${notificationId} already claimed (status=${current?.status ?? "missing"})`,
+        ),
+      );
     }
 
     const startTime = Date.now();
