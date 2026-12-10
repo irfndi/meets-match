@@ -117,6 +117,16 @@ describe("structured logging", () => {
     expect(entry.error.stack).toBeTypeOf("string");
   });
 
+  it("truncates long stacks to 400 chars in log output", () => {
+    const logger = createLogger("cf-api");
+    const err = new Error("deep failure");
+    err.stack = `Error: deep failure\n${"    at frame (file.ts:1:1)\n".repeat(100)}`;
+    logger.error("deep", "Deep error", undefined, err);
+    const entry = JSON.parse(logs[0].json);
+    expect(entry.error.stack).toHaveLength(400);
+    expect(entry.error.message).toBe("deep failure");
+  });
+
   it("serializes Error subclasses with their name", () => {
     const logger = createLogger("cf-api");
     const typeErr = new TypeError("not a function");

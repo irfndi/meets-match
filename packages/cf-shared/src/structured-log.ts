@@ -54,12 +54,18 @@ export interface StructuredLogEntry {
   };
 }
 
+// BR: full stacks are 0.8-2 kB per error line and the same failure is
+// usually logged at two layers. Keep the top frames (~first 400 chars);
+// name/message/context stay complete. Full stacks remain available in
+// D1 error_reports when callers pass the cause there.
+const MAX_STACK_CHARS = 400;
+
 function serializeError(cause: unknown): StructuredLogEntry["error"] {
   if (cause instanceof Error) {
     return {
       name: cause.name,
       message: cause.message,
-      stack: cause.stack,
+      stack: cause.stack?.slice(0, MAX_STACK_CHARS),
     };
   }
   return {
