@@ -18,7 +18,6 @@ import {
   type LikeMatchResponse,
   type GetMatchListRequest,
   type GetMatchListResponse,
-  type Match,
   type User,
   UserService as IUserService,
 } from "@meetsmatch/cf-shared";
@@ -285,16 +284,13 @@ export class ApiServiceClient implements IUserService {
   async undoMatch(
     matchId: string,
     userId: string,
-  ): Promise<{ restored: boolean; match: Match }> {
-    return this.request<{ restored: boolean; match: Match }>(
-      `/matches/${matchId}/undo`,
-      {
-        method: "POST",
-        body: JSON.stringify({ userId }),
-        headers: { "Content-Type": "application/json" },
-        idempotent: true,
-      },
-    );
+  ): Promise<{ restored: boolean }> {
+    return this.request<{ restored: boolean }>(`/matches/${matchId}/undo`, {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+      headers: { "Content-Type": "application/json" },
+      idempotent: true,
+    });
   }
 
   async reportUser(

@@ -324,7 +324,7 @@ describe("ApiRouter extended routes", () => {
       );
       expect(response.status).toBe(200);
       const body = (await response.json()) as TestRow;
-      expect(body.user).toBeDefined();
+      expect(body.success).toBe(true);
     });
   });
 

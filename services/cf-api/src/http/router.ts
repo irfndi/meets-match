@@ -392,14 +392,14 @@ export class ApiRouter {
     const userId = path.replace("/users/", "");
     const body = await parseJsonBody(request);
     try {
-      const result = await runEffect(
+      await runEffect(
         this.userRepo.update({
           userId,
           user: body.user as typeof import("@meetsmatch/cf-shared").User.Type,
           updateMask: body.updateMask as string[],
         }),
       );
-      return jsonResponse({ user: result });
+      return jsonResponse({ success: true });
     } catch (error) {
       if (error instanceof NotFoundError)
         return jsonResponse({ error: error.message }, 404);
@@ -418,7 +418,7 @@ export class ApiRouter {
         user2Id: String(body.user2Id),
       }),
     );
-    return jsonResponse({ match: result }, 201);
+    return jsonResponse({ id: result.id }, 201);
   }
 
   private async handleGetMatchList(
@@ -508,25 +508,21 @@ export class ApiRouter {
           const result = await runEffect(
             this.matchRepo.like({ matchId, userId, message }),
           );
-          return jsonResponse(result);
+          return jsonResponse({ isMutual: result.isMutual });
         }
         case "dislike": {
-          const result = await runEffect(
-            this.matchRepo.dislike({ matchId, userId }),
-          );
-          return jsonResponse(result);
+          await runEffect(this.matchRepo.dislike({ matchId, userId }));
+          return jsonResponse({ success: true });
         }
         case "skip": {
-          const result = await runEffect(
-            this.matchRepo.skip({ matchId, userId }),
-          );
-          return jsonResponse(result);
+          await runEffect(this.matchRepo.skip({ matchId, userId }));
+          return jsonResponse({ success: true });
         }
         case "undo": {
           const result = await runEffect(
             this.matchRepo.undo({ matchId, userId }),
           );
-          return jsonResponse(result);
+          return jsonResponse({ restored: result.restored });
         }
         default:
           return jsonResponse({ error: "Invalid action" }, 400);
@@ -570,7 +566,10 @@ export class ApiRouter {
         }),
       );
 
-      return jsonResponse(notification, 202);
+      return jsonResponse(
+        { notificationId: notification.id, status: notification.status },
+        202,
+      );
     } catch (error) {
       if (notification) {
         await runEffect(

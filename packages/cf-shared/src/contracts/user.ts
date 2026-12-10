@@ -138,7 +138,7 @@ export const UpdateUserRequest = Struct({
 export type UpdateUserRequest = typeof UpdateUserRequest.Type;
 
 export const UpdateUserResponse = Struct({
-  user: User,
+  success: Boolean,
 });
 export type UpdateUserResponse = typeof UpdateUserResponse.Type;
 
