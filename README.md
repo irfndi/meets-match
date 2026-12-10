@@ -4,7 +4,7 @@ MeetMatch is a Telegram bot that connects people based on shared interests, loca
 
 ## Architecture
 
-The application runs entirely on Cloudflare Workers, split across three independently deployed services:
+The application runs entirely on Cloudflare Workers, split across four independently deployed services:
 
 - **cf-api** -- HTTP API backed by D1 and KV. Handles user profiles, match queries, preference management, and all CRUD operations. Exposes endpoints consumed by the bot and by scheduled background jobs.
 - **cf-bot** -- Telegram webhook bot powered by Grammy. Receives inline commands and callback queries, calls cf-api via service bindings, and renders match results, profile cards, and menus inline.

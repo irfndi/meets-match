@@ -1,80 +1,33 @@
-# MeetMatch Development Guide
+# Contributing
+
+The single source of truth for development on this repo is
+[`AGENTS.md`](AGENTS.md) — architecture, commands, conventions, testing,
+and deployment all live there. This file only covers the local setup
+basics; when in doubt, AGENTS.md wins.
 
 ## Prerequisites
 
-- Node 20+
-- pnpm
-- Wrangler CLI
-- Git
+- Node 24 (matches CI; see `.github/workflows/ci.yml`)
+- pnpm 11.1.2 (pinned via `packageManager` in `package.json`)
 
 ## Setup
 
 ```bash
-git clone <repo-url> && cd brave-knight
 pnpm install
-cp .dev.vars.example .dev.vars
+cp .env.example .env   # fill in BOT_TOKEN etc. for local bot work
+pnpm dev               # alchemy dev — whole stack locally
 ```
 
-Edit `.dev.vars` and fill in a valid `BOT_TOKEN` from Telegram's BotFather. The
-other variables can stay as-is for local development.
-
-## Running Locally
-
-Each service runs in its own terminal:
+## Before opening a PR
 
 ```bash
-pnpm dev:api     # CF API worker    (default port 8787)
-pnpm dev:bot     # CF Bot worker    (default port 8788)
-pnpm dev:worker  # CF Cron worker   (default port 8789)
+pnpm test              # vitest run (full suite)
+pnpm lint              # oxlint (type-aware, effecttsgo plugin)
+pnpm format:check      # oxfmt
+pnpm typecheck:fast    # tsgo per project
 ```
 
-## D1 Database (Local)
-
-Seed or migrate your local D1 instance:
-
-```bash
-wrangler d1 execute meetsmatch-db --local --file=services/cf-api/migrations/001_init.sql
-```
-
-## Testing
-
-```bash
-pnpm test    # vitest (workspace-wide)
-pnpm lint    # tsc --noEmit
-```
-
-## Formatting
-
-```bash
-pnpm format   # prettier
-```
-
-## Project Structure
-
-```
-brave-knight/
-  packages/          # shared libraries (Effect schemas, contracts)
-  services/
-    cf-api/          # HTTP API worker (Hono + Effect TS)
-    cf-bot/          # Telegram bot webhook handler
-    cf-worker/       # Cron triggers and background jobs
-```
-
-Each service has its own `wrangler.toml`, `package.json`, `tsconfig.json`, and
-`vitest.config.ts`.
-
-## Project Guidelines
-
-- Follow existing Effect TS patterns. Services are built with `Effect.Service`,
-  errors use `Data.TaggedError`, and configuration flows through `Layer`.
-- Use Effect Schema for API contracts and request/response validation.
-- Add tests alongside new code. Prefer property-based tests when the domain
-  warrants it.
-- Keep commits small and focused. Use conventional commits (`feat:`, `fix:`,
-  `refactor:`, `chore:`).
-- Run `pnpm lint` and `pnpm test` before opening a PR.
-
-## CI
-
-GitHub Actions runs lint and test on every push and pull request. Both must pass
-before merging.
+Use conventional commits (`feat:`, `fix:`, `refactor:`, `chore:`, `test:`).
+Migrations live in `services/cf-api/migrations/`, numbered sequentially
+and applied automatically by alchemy on deploy. Relative imports use
+`.js` extensions. See AGENTS.md for the full conventions.

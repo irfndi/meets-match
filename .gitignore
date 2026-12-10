@@ -46,3 +46,16 @@ node_modules/
 # Auto-generated version files
 services/*/src/lib/version.ts
 coverage/
+
+# Agent/tool local state (never track)
+.sisyphus/
+.claude/
+.conductor/
+.omp/
+
+# Legacy Python stack remnants (pre-TypeScript era)
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.uv-cache/

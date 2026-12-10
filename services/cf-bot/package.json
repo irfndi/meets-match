@@ -6,7 +6,7 @@
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsx ../../scripts/generate-version.ts cf-bot && tsc -p tsconfig.json",
-    "test": "vitest",
+    "test": "vitest run",
     "lint": "tsx ../../scripts/generate-version.ts cf-bot && tsc --noEmit"
   },
   "dependencies": {
