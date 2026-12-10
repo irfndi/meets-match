@@ -4,7 +4,9 @@ import { createLogger } from "@meetsmatch/cf-shared";
 const log = createLogger("cf-bot");
 
 const JOURNEY_TTL_SECONDS = 60 * 60 * 24 * 2; // 2 days
-const JOURNEY_MAX_EVENTS = 20;
+// Reports only ever display the last 10 events (formatJourneyForReport);
+// storing 20 doubled every journey KV read+write for nothing.
+const JOURNEY_MAX_EVENTS = 10;
 
 export interface JourneyEvent {
   ts: string;

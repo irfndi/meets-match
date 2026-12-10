@@ -73,7 +73,7 @@ describe("Journey Tracking", () => {
         });
       }
       const journey = await getJourney(asKVNamespace(kv), "123");
-      expect(journey.events.length).toBeLessThanOrEqual(20);
+      expect(journey.events.length).toBeLessThanOrEqual(10);
     });
   });
 
