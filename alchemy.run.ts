@@ -114,6 +114,7 @@ export default Stack(
           ),
       API_SECRET: apiSecret,
       ADMIN_CHAT_ID: Config("ADMIN_CHAT_ID").pipe(Config.withDefault("")),
+      ADMIN_SECRET: adminSecret,
     };
 
     const Bot = yield* Cloudflare.Worker("Bot", {

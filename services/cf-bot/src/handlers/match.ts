@@ -484,6 +484,7 @@ function buildMatchCard(
         ? t("matchCardFemale", lang)
         : t("matchCardOther", lang);
   const birthdayBadge = isBirthdayToday(otherUser.birthDate) ? " 🎂" : "";
+  const verifiedBadge = otherUser.phoneVerified ? " ✅" : "";
 
   const loc = otherUser.location;
   const city = loc?.city;
@@ -533,7 +534,9 @@ function buildMatchCard(
   const interests = interestsText ? mdv2`\n🌟 ${interestsText}` : "";
 
   // Format: "👤 Name, F20 🎂"
-  const parts = [mdv2`👤 ${name}, ${gender}${age}${birthdayBadge}`];
+  const parts = [
+    mdv2`👤 ${name}, ${gender}${age}${verifiedBadge}${birthdayBadge}`,
+  ];
   if (locationLine) parts.push(locationLine);
   if (bio) parts.push(bio);
   if (interests) parts.push(interests);

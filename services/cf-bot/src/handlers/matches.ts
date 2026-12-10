@@ -45,6 +45,7 @@ interface OtherUser {
   matched_at?: string;
   interests?: readonly string[] | string;
   mediaUrls?: readonly { url: string; type: string }[];
+  phoneVerified?: boolean;
 }
 
 function buildChatLink(otherUser: OtherUser, lang: Language): string {
@@ -64,7 +65,8 @@ function formatMatch(match: OtherUser, lang: Language): string {
   const matchedAt = match.matched_at
     ? t("matchesMatchedAt", lang, { time: String(match.matched_at) })
     : t("matchesMatchedAt", lang, { time: t("matchesMatchedRecently", lang) });
-  return `💕 ${escapeMd(name)}, ${age}${bio}\n${matchedAt}`;
+  const verified = match.phoneVerified ? " ✅" : "";
+  return `💕 ${escapeMd(name)}, ${age}${verified}${bio}\n${matchedAt}`;
 }
 
 async function fetchMutualMatches(env: Env, userId: string) {

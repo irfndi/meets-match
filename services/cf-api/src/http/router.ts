@@ -31,6 +31,7 @@ import { getVersionInfo } from "../lib/version.js";
 const log = createLogger("cf-api");
 
 interface JsonBody {
+  limit?: number;
   user?: typeof import("@meetsmatch/cf-shared").User.Type;
   updateMask?: string[];
   user1Id?: string;
@@ -117,7 +118,9 @@ export class ApiRouter {
     // API_SECRET is not set (local dev / tests), requests are allowed through
     // so unmodified service-binding callers keep working — except in
     // production, where a missing secret fails closed.
-    const isAdminRoute = /^\/error-reports\/[^/]+\/status$/.test(url.pathname);
+    const isAdminRoute =
+      url.pathname === "/admin/dlq/replay" ||
+      /^\/error-reports\/[^/]+\/status$/.test(url.pathname);
     if (isAdminRoute) {
       // Human-admin endpoint: dedicated ADMIN_SECRET, fail-closed always.
       if (!this.env.ADMIN_SECRET) {
@@ -198,6 +201,8 @@ export class ApiRouter {
           url.pathname.endsWith("/purchase-dm-credits") &&
           method === "POST":
           return this.handlePurchaseDMCredits(url.pathname, request);
+        case url.pathname === "/admin/dlq/replay" && method === "POST":
+          return this.handleReplayDLQ(request);
         case url.pathname.startsWith("/users/") &&
           url.pathname.endsWith("/grant-premium") &&
           method === "POST":
@@ -933,6 +938,23 @@ export class ApiRouter {
         return jsonResponse({ error: error.message }, 404);
       log.error("claimGiftCharge", "Handler failed", undefined, error);
       return jsonResponse({ error: "Failed to claim gift charge" }, 500);
+    }
+  }
+
+  private async handleReplayDLQ(request: Request): Promise<Response> {
+    try {
+      const body = await parseJsonBody(request);
+      const limit = body.limit !== undefined ? Number(body.limit) : undefined;
+      if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+        return jsonResponse({ error: "limit must be a positive number" }, 400);
+      }
+      const replayedCount = await runEffect(
+        this.notificationRepo.replayDLQ({ limit }),
+      );
+      return jsonResponse({ replayedCount });
+    } catch (error) {
+      log.error("replayDLQ", "Handler failed", undefined, error);
+      return jsonResponse({ error: "Failed to replay DLQ" }, 500);
     }
   }
 

@@ -165,6 +165,33 @@ describe("Match Handlers", () => {
       expect(ctx.reply).toHaveBeenCalledTimes(2); // finding + match card
     });
 
+    it("shows a verified badge on the match card for phone-verified users", async () => {
+      env.API_SERVICE = createMockApiService({
+        "/users/123": () =>
+          new Response(JSON.stringify({ user: completeUser }), { status: 200 }),
+        "/potential-matches": () =>
+          new Response(
+            JSON.stringify({
+              potentialMatches: [
+                {
+                  id: "456",
+                  displayName: "Alice",
+                  age: 24,
+                  gender: "female",
+                  phoneVerified: true,
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+      });
+      await matchCommand(ctx, env);
+      expect(ctx.reply).toHaveBeenCalledWith(
+        expect.stringContaining("✅"),
+        expect.anything(),
+      );
+    });
+
     it("should prompt phone verification for unverified user", async () => {
       const userWithoutPhone = { ...completeUser, phoneNumber: null };
       env.API_SERVICE = createMockApiService({

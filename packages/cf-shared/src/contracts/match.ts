@@ -71,6 +71,7 @@ export const MatchCandidate = Struct({
       country: optional(String),
     }),
   ),
+  phoneVerified: optional(Boolean),
 });
 export type MatchCandidate = typeof MatchCandidate.Type;
 
@@ -98,6 +99,7 @@ export function toMatchCandidate(user: typeof User.Type): MatchCandidate {
           country: user.location.country,
         }
       : undefined,
+    phoneVerified: user.phoneVerified,
   };
 }
 
