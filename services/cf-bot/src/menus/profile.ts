@@ -190,6 +190,7 @@ export async function handleProfileCallback(
         await ctx.reply(t("profileNavigatePrompt", lang), {
           reply_markup: getMainMenuKeyboard(),
         });
+        await ctx.answerCallbackQuery().catch(() => {});
         return true;
       default:
         return false;

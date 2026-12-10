@@ -457,7 +457,11 @@ describe("UserRepository getSwipeStatus", () => {
 
   it("returns swipe status for free user", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -480,7 +484,11 @@ describe("UserRepository getSwipeStatus", () => {
 
   it("returns unlimited for premium user", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -501,7 +509,11 @@ describe("UserRepository getSwipeStatus", () => {
 
   it("resets daily counter when resetAt is old", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -523,7 +535,11 @@ describe("UserRepository getSwipeStatus", () => {
 
   it("adds bonus swipes to total", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -569,7 +585,11 @@ describe("UserRepository recordSwipe edge cases", () => {
 
   it("returns zero remaining when at limit", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -591,7 +611,11 @@ describe("UserRepository recordSwipe edge cases", () => {
 
   it("resets counter when resetAt is stale", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_swipes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_swipes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -632,7 +656,11 @@ describe("UserRepository getInteractionStatus edge cases", () => {
 
   it("resets both likes and dislikes when both are stale", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_likes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_likes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -656,7 +684,11 @@ describe("UserRepository getInteractionStatus edge cases", () => {
 
   it("returns premium limits for premium_plus tier", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_likes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_likes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -697,7 +729,11 @@ describe("UserRepository recordDislike edge cases", () => {
 
   it("returns zero remaining when dislike limit reached", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_dislikes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_dislikes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -719,7 +755,11 @@ describe("UserRepository recordDislike edge cases", () => {
 
   it("resets dislike counter when stale", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_dislikes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_dislikes_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -749,7 +789,11 @@ describe("UserRepository recordDislike edge cases", () => {
 describe("UserRepository getDMStatus", () => {
   it("returns DM status for free user with credits", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "free", dm_credits: 3 }],
         };
@@ -765,7 +809,11 @@ describe("UserRepository getDMStatus", () => {
 
   it("returns cannot send DM for free user with no credits", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "free", dm_credits: 0 }],
         };
@@ -779,7 +827,11 @@ describe("UserRepository getDMStatus", () => {
 
   it("always can send DM for premium user", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "premium", dm_credits: 0 }],
         };
@@ -807,7 +859,11 @@ describe("UserRepository getDMStatus", () => {
 describe("UserRepository useDMCredit", () => {
   it("deducts credit for free user", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "free", dm_credits: 2 }],
         };
@@ -822,7 +878,11 @@ describe("UserRepository useDMCredit", () => {
 
   it("allows premium users without deduction", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "premium", dm_credits: 5 }],
         };
@@ -837,7 +897,11 @@ describe("UserRepository useDMCredit", () => {
 
   it("returns failure when no credits", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, dm_credits FROM users")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, dm_credits FROM users",
+        )
+      ) {
         return {
           results: [{ subscription_tier: "free", dm_credits: 0 }],
         };
@@ -998,7 +1062,11 @@ describe("UserRepository getMediaUploadStatus", () => {
 
   it("returns media upload status for free user", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1020,7 +1088,11 @@ describe("UserRepository getMediaUploadStatus", () => {
 
   it("returns premium limit", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1040,7 +1112,11 @@ describe("UserRepository getMediaUploadStatus", () => {
 
   it("returns premium_plus limit", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1060,7 +1136,11 @@ describe("UserRepository getMediaUploadStatus", () => {
 
   it("resets media counter when stale", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1105,7 +1185,11 @@ describe("UserRepository recordMediaUpload", () => {
 
   it("returns remaining after record", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1126,7 +1210,11 @@ describe("UserRepository recordMediaUpload", () => {
 
   it("returns zero remaining when at limit", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_media_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_media_used",
+        )
+      ) {
         return {
           results: [
             {
@@ -1425,7 +1513,11 @@ describe("UserRepository recordLike premium edge", () => {
 
   it("resets on stale reset and records increment", async () => {
     const db = createMockD1((sql) => {
-      if (sql.includes("SELECT subscription_tier, daily_likes_used")) {
+      if (
+        sql.includes(
+          "SELECT subscription_tier, subscription_expires_at, daily_likes_used",
+        )
+      ) {
         return {
           results: [
             {

@@ -746,7 +746,7 @@ const id: Translations = {
   welcomeBackIncomplete:
     "👋 *Selamat datang kembali!*\n\nProfilmu belum lengkap. Yang kurang: {missing}\n\nKetuk *👤 Profil* untuk melengkapi.",
   matchProfileIncomplete:
-    "⚠️ Profilmu belum lengkap. Lengkapi dulu ya sebelum mencari match.",
+    "⚠️ *Hampir selesai!*\n\nLengkapi profilmu sebelum mencari match:\n\n{missing}\n\nKetuk *👤 Profil* untuk melengkapi informasimu.",
   matchFinding: "🔍 Mencari match untukmu...",
   matchNoMatches:
     "😕 Belum ada match saat ini. Coba lagi nanti atau ubah preferensi match-mu di *⚙️ Pengaturan*.",
@@ -860,7 +860,7 @@ const id: Translations = {
   mediaAddMoreButton: "📤 Tambah lagi",
   mediaDeletedCleanup: "🗑️ Media dihapus dari profil.",
   mediaManagerEmpty: "📸 *Manajer Media*\n\nBelum ada media di profilmu.",
-  mediaManagerTitle: "📸 *Manajer Media*\n\nMedia profilmu:",
+  mediaManagerTitle: "📸 *Manajer Media Anda ({count}/3)*\n\nMedia profilmu:",
   mediaLimitReached:
     "❌ *Batas unggahan tercapai!*\n\n" +
     "Kamu sudah mencapai batas unggahan harian.\n\n" +
@@ -879,8 +879,8 @@ const id: Translations = {
   genericCancelled: "Dibatalkan.",
   fallbackMessage:
     "Saya tidak mengerti maksudmu. Gunakan menu di bawah atau coba /help untuk panduan.",
-  notificationsNewLikes: "❤️ {count} orang menyukaimu!",
-  notificationsNewMutual: "🎉 Match baru dengan {name}!",
+  notificationsNewLikes: "❤️ Ada yang menyukaimu!",
+  notificationsNewMutual: "🎉 Match baru!",
   premiumTitle: "👑 *Premium*",
   premiumSubtitle: "Akses fitur eksklusif dengan Premium:",
   premiumFeatures:

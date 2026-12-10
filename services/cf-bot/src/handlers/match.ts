@@ -1202,7 +1202,9 @@ export async function startReportConversation(
       data: { targetUserId },
     });
 
-    const cancelKeyboard = new Keyboard().text("Cancel").resized();
+    const cancelKeyboard = new Keyboard()
+      .text(t("genericCancel", lang))
+      .resized();
     await ctx.reply(t("reportPrompt", lang), {
       parse_mode: "Markdown",
       reply_markup: cancelKeyboard,
@@ -1229,6 +1231,14 @@ export async function handleReportConversation(
     return false;
 
   const targetUserId = String(state.data.targetUserId);
+
+  if (text === t("genericCancel", lang)) {
+    await clearConversationState(env.KV, userId);
+    await ctx.reply(t("genericCancelled", lang), {
+      reply_markup: getMainMenuKeyboard(),
+    });
+    return true;
+  }
 
   try {
     const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
@@ -1359,7 +1369,7 @@ export async function startLikeMessageConversation(
 
     const skipKeyboard = new Keyboard()
       .text(t("likeMessageSkipButton", lang))
-      .text("Cancel")
+      .text(t("genericCancel", lang))
       .resized();
     await ctx.reply(t("likeMessagePrompt", lang), {
       parse_mode: "Markdown",
@@ -1392,6 +1402,14 @@ export async function handleLikeMessageConversation(
     return false;
 
   const targetUserId = String(state.data.targetUserId);
+  if (text === t("genericCancel", lang)) {
+    await clearConversationState(env.KV, userId);
+    await ctx.reply(t("genericCancelled", lang), {
+      reply_markup: getMainMenuKeyboard(),
+    });
+    return true;
+  }
+
   const myName = ctx.from.first_name ?? "Someone";
 
   const locked = await acquireActionLock(env.KV, userId);
