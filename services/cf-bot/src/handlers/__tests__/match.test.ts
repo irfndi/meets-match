@@ -200,20 +200,12 @@ describe("Match Handlers", () => {
         "/matches": () =>
           new Response(
             JSON.stringify({
-              match: {
-                id: "m1",
-                user1Id: "123",
-                user2Id: "456",
-                status: "PENDING",
-              },
+              id: "m1",
             }),
             { status: 201 },
           ),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: false, match: { id: "m1" } }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ isMutual: false }), { status: 200 }),
       });
       await matchCallbacks(ctx, env);
       // Should advance queue and show "no more matches" since queue only had 1 item
@@ -238,12 +230,7 @@ describe("Match Handlers", () => {
         "/matches": () =>
           new Response(
             JSON.stringify({
-              match: {
-                id: "m1",
-                user1Id: "123",
-                user2Id: "456",
-                status: "PENDING",
-              },
+              id: "m1",
             }),
             { status: 201 },
           ),
@@ -274,12 +261,7 @@ describe("Match Handlers", () => {
         "/matches": () =>
           new Response(
             JSON.stringify({
-              match: {
-                id: "m1",
-                user1Id: "123",
-                user2Id: "456",
-                status: "PENDING",
-              },
+              id: "m1",
             }),
             { status: 201 },
           ),
@@ -325,22 +307,14 @@ describe("Match Handlers", () => {
         "/matches": () =>
           new Response(
             JSON.stringify({
-              match: {
-                id: "m1",
-                user1Id: "123",
-                user2Id: "456",
-                status: "PENDING",
-              },
+              id: "m1",
             }),
             { status: 201 },
           ),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: false, match: { id: "m1" } }),
-            {
-              status: 200,
-            },
-          ),
+          new Response(JSON.stringify({ isMutual: false }), {
+            status: 200,
+          }),
       });
       // Simulate an unexpected error during the success reply
       ctx.reply = vi
@@ -405,22 +379,9 @@ describe("Match Handlers", () => {
             { status: 200 },
           ),
         "/matches": () =>
-          new Response(
-            JSON.stringify({
-              match: {
-                id: "m1",
-                user1Id: "123",
-                user2Id: "456",
-                status: "PENDING",
-              },
-            }),
-            { status: 201 },
-          ),
+          new Response(JSON.stringify({ id: "m1" }), { status: 201 }),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: true, match: { id: "m1" } }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ isMutual: true }), { status: 200 }),
         "/users/456": () =>
           new Response(
             JSON.stringify({
@@ -622,10 +583,7 @@ describe("Match Handlers", () => {
             { status: 201 },
           ),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: false, match: { id: "m1" } }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ isMutual: false }), { status: 200 }),
       });
       await matchCallbacks(ctx, env);
       const replies = (ctx.reply as any).mock.calls;
@@ -682,10 +640,7 @@ describe("Match Handlers", () => {
             { status: 201 },
           ),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: false, match: { id: "m1" } }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ isMutual: false }), { status: 200 }),
       });
       await matchCallbacks(ctx, env);
       const replies = (ctx.reply as any).mock.calls;
@@ -742,10 +697,7 @@ describe("Match Handlers", () => {
             { status: 201 },
           ),
         "/matches/m1/like": () =>
-          new Response(
-            JSON.stringify({ isMutual: false, match: { id: "m1" } }),
-            { status: 200 },
-          ),
+          new Response(JSON.stringify({ isMutual: false }), { status: 200 }),
       });
       await matchCallbacks(ctx, env);
       const replies = (ctx.reply as any).mock.calls;

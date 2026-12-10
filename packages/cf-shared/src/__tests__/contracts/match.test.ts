@@ -241,16 +241,16 @@ describe("Match Contracts", () => {
 
     it("should decode DislikeMatchResponse", () => {
       const result = Schema.decodeUnknownSync(DislikeMatchResponse)({
-        match: validMatch,
+        success: true,
       });
-      expect(result.match.id).toBe("match-1");
+      expect(result.success).toBe(true);
     });
 
     it("should decode SkipMatchResponse", () => {
       const result = Schema.decodeUnknownSync(SkipMatchResponse)({
-        match: validMatch,
+        success: true,
       });
-      expect(result.match.id).toBe("match-1");
+      expect(result.success).toBe(true);
     });
   });
 

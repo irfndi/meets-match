@@ -123,7 +123,6 @@ export type LikeMatchRequest = typeof LikeMatchRequest.Type;
 
 export const LikeMatchResponse = Struct({
   isMutual: Boolean,
-  match: Match,
 });
 export type LikeMatchResponse = typeof LikeMatchResponse.Type;
 
@@ -134,7 +133,7 @@ export const DislikeMatchRequest = Struct({
 export type DislikeMatchRequest = typeof DislikeMatchRequest.Type;
 
 export const DislikeMatchResponse = Struct({
-  match: Match,
+  success: Boolean,
 });
 export type DislikeMatchResponse = typeof DislikeMatchResponse.Type;
 
@@ -145,7 +144,7 @@ export const SkipMatchRequest = Struct({
 export type SkipMatchRequest = typeof SkipMatchRequest.Type;
 
 export const SkipMatchResponse = Struct({
-  match: Match,
+  success: Boolean,
 });
 export type SkipMatchResponse = typeof SkipMatchResponse.Type;
 
@@ -190,7 +189,7 @@ export const CreateMatchRequest = Struct({
 export type CreateMatchRequest = typeof CreateMatchRequest.Type;
 
 export const CreateMatchResponse = Struct({
-  match: Match,
+  id: String,
 });
 export type CreateMatchResponse = typeof CreateMatchResponse.Type;
 

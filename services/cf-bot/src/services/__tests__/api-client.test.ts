@@ -155,7 +155,7 @@ describe("createUser", () => {
 
 describe("updateUser", () => {
   const body = { userId: "u1", user: { id: "u1", displayName: "Updated" } };
-  const response = { user: { id: "u1", displayName: "Updated" } };
+  const response = { success: true };
 
   it("sends PUT with JSON body and userId in URL", async () => {
     const { client, fetcher } = createClient(ok(response));
@@ -338,7 +338,7 @@ describe("getMatchList", () => {
 
 describe("createMatch", () => {
   const body = { user1Id: "u1", user2Id: "u2" };
-  const response = { match: { id: "m1" } };
+  const response = { id: "m1" };
 
   it("sends POST with JSON body and returns parsed JSON", async () => {
     const { client, fetcher } = createClient(ok(response));
@@ -364,7 +364,7 @@ describe("createMatch", () => {
 // --------------------------------------------------------------------------
 
 describe("likeMatch", () => {
-  const response = { isMutual: true, match: { id: "m1" } };
+  const response = { isMutual: true };
 
   it("sends POST with matchId in URL and userId in body", async () => {
     const { client, fetcher } = createClient(ok(response));
@@ -663,7 +663,7 @@ describe("deleteMedia", () => {
 // --------------------------------------------------------------------------
 
 describe("undoMatch", () => {
-  const response = { restored: true, match: { id: "m1" } };
+  const response = { restored: true };
 
   it("sends POST with matchId in URL and userId in body", async () => {
     const { client, fetcher } = createClient(ok(response));

@@ -902,7 +902,7 @@ async function handleMatchAction(
       user1Id: userId,
       user2Id: targetUserId,
     });
-    const matchId = createRes.match.id;
+    const matchId = createRes.id;
 
     if (action === "like") {
       const likeRes = await client.likeMatch({ matchId, userId });
@@ -1419,7 +1419,7 @@ export async function handleLikeMessageConversation(
       user1Id: userId,
       user2Id: targetUserId,
     });
-    const matchId = createRes.match.id;
+    const matchId = createRes.id;
 
     const message =
       text === t("likeMessageSkipButton", lang) ? undefined : { text };
@@ -1547,7 +1547,7 @@ export async function handleLikeMessageMedia(
       user1Id: userId,
       user2Id: targetUserId,
     });
-    const matchId = createRes.match.id;
+    const matchId = createRes.id;
 
     const message = { mediaUrl };
     const likeRes = await client.likeMatch({ matchId, userId, message });
