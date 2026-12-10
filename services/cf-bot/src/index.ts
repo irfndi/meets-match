@@ -48,7 +48,7 @@ import {
   startFeedbackConversation,
 } from "./lib/conversations.js";
 import { handleProfileCallback, handleMediaCallback } from "./menus/profile.js";
-import { getNotifications, clearNotifications } from "./lib/notifications.js";
+import { getNotifications, removeNotification } from "./lib/notifications.js";
 import {
   getMainMenuKeyboard,
   MENU_FIND_MATCH,
@@ -226,11 +226,50 @@ function createBot(env: Env): Bot<MyContext> {
     const stateAfter = await getConversationState(env.KV, userId);
     if (stateAfter) return;
 
-    const notifications = await getNotifications(env, userId);
-    const hasLikes = notifications.some((n) => n.type === "like");
-    const hasMutual = notifications.some((n) => n.type === "mutual_match");
+    // Never interrupt match browsing with the nag: it used to land
+    // between "Finding matches…" and the card, and duplicated the
+    // /matches listing right below it.
+    const cbData = ctx.callbackQuery?.data;
+    const menuText = ctx.message?.text;
+    if (
+      menuText === MENU_FIND_MATCH ||
+      menuText === MENU_MY_MATCHES ||
+      cbData === "matches" ||
+      cbData?.startsWith("match:") ||
+      cbData?.startsWith("likes:")
+    ) {
+      return;
+    }
 
+    const notifications = await getNotifications(env, userId);
+    const shown = notifications.filter(
+      (n) => n.type === "like" || n.type === "mutual_match",
+    );
+    const hasLikes = shown.some((n) => n.type === "like");
+    const hasMutual = shown.some((n) => n.type === "mutual_match");
+
+    // Dedup vs the queue push channel: if a like/mutual push already
+    // delivered today, the user was already told — don't nag again
+    // (and don't clear: /matches still lists these KV entries).
+    let deliveredToday = false;
     if (hasMutual || hasLikes) {
+      try {
+        const row = await env.DB.prepare(
+          `SELECT 1 AS x FROM notifications
+           WHERE user_id = ? AND status = 'delivered'
+             AND type IN ('like', 'mutual_match', 'NEW_LIKE', 'MUTUAL_MATCH')
+             AND delivered_at >= datetime('now', '-1 day')
+           LIMIT 1`,
+        )
+          .bind(userId)
+          .first();
+        deliveredToday = !!row;
+      } catch {
+        deliveredToday = false;
+      }
+    }
+
+    if ((hasMutual || hasLikes) && !deliveredToday) {
       let lang: Language = "en";
       try {
         const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
@@ -251,7 +290,11 @@ function createBot(env: Env): Bot<MyContext> {
         }),
         { reply_markup: keyboard },
       );
-      await clearNotifications(env, userId);
+      // Clear only the entries this nag actually showed (gift-type
+      // entries were previously wiped without ever being displayed).
+      for (const entry of shown) {
+        await removeNotification(env, userId, entry.id).catch(() => {});
+      }
     }
   });
 
@@ -1095,6 +1138,14 @@ export default {
           message = `🎁 *Premium Gift!*\n\n${fromName} gifted you *${tier}*! 💕\n\nEnjoy your upgraded experience!`;
           keyboard = new InlineKeyboard()
             .text("👑 View Premium", "premium:show")
+            .row();
+        } else if (type === "SUBSCRIPTION_EXPIRING") {
+          const expLang = await fetchUserLang(env, userId);
+          message = t("subscriptionExpiringSoon", expLang, {
+            days: String(payload.days ?? "3"),
+          });
+          keyboard = new InlineKeyboard()
+            .text(t("premiumTitle", expLang), "premium:show")
             .row();
         } else if (type === "BIRTHDAY") {
           message =

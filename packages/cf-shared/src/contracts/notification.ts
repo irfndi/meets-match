@@ -38,6 +38,7 @@ export const NotificationType = Literals([
   "DAILY_ACTIVE_HAPPY",
   "BIRTHDAY",
   "CLEANUP_MEDIA_DELETED",
+  "SUBSCRIPTION_EXPIRING",
 ]);
 export type NotificationType = typeof NotificationType.Type;
 

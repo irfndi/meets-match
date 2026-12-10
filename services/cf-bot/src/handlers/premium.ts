@@ -183,6 +183,14 @@ export const premiumCommand = async (
           expiryLine = t("premiumExpires", lang, {
             date: date.toLocaleDateString("en-GB"),
           });
+          const daysLeft = Math.ceil(
+            (date.getTime() - Date.now()) / (24 * 60 * 60 * 1000),
+          );
+          if (Number.isFinite(daysLeft) && daysLeft >= 0) {
+            expiryLine += `\n${t("premiumExpiresInDays", lang, {
+              days: String(daysLeft),
+            })}`;
+          }
         }
       } catch {
         // ignore
