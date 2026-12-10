@@ -184,6 +184,10 @@ export class ApiRouter {
           method === "POST":
           return this.handleGrantPremium(url.pathname, request);
         case url.pathname.startsWith("/users/") &&
+          url.pathname.endsWith("/claim-gift-charge") &&
+          method === "POST":
+          return this.handleClaimGiftCharge(url.pathname, request);
+        case url.pathname.startsWith("/users/") &&
           url.pathname.endsWith("/media") &&
           method === "POST":
           return this.handleUploadMedia(url.pathname, request);
@@ -885,6 +889,31 @@ export class ApiRouter {
         return jsonResponse({ error: error.message }, 404);
       log.error("grantPremium", "Handler failed", undefined, error);
       return jsonResponse({ error: "Failed to grant premium" }, 500);
+    }
+  }
+
+  private async handleClaimGiftCharge(
+    path: string,
+    request: Request,
+  ): Promise<Response> {
+    const userId = path
+      .replace("/users/", "")
+      .replace("/claim-gift-charge", "");
+    try {
+      const body = await parseJsonBody(request);
+      const chargeId = body.chargeId ?? "";
+      if (!chargeId) {
+        return jsonResponse({ error: "chargeId is required" }, 400);
+      }
+      const result = await runEffect(
+        this.userRepo.claimGiftCharge(userId, chargeId),
+      );
+      return jsonResponse(result);
+    } catch (error) {
+      if (error instanceof NotFoundError)
+        return jsonResponse({ error: error.message }, 404);
+      log.error("claimGiftCharge", "Handler failed", undefined, error);
+      return jsonResponse({ error: "Failed to claim gift charge" }, 500);
     }
   }
 

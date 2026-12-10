@@ -23,6 +23,7 @@ import {
   replyWithPhotoCached,
   replyWithVideoCached,
 } from "../lib/telegram-media.js";
+import { GIFTS, DM_CREDIT_STARS } from "../lib/payments.js";
 import { replyWithError, recordActionJourney } from "../lib/error-feedback.js";
 import {
   getConversationState,
@@ -1125,7 +1126,7 @@ async function handleSendDM(ctx: MyContext, env: Env, targetUserId: string) {
           `dm_credit_${userId}_1_${targetUserId}`,
           "",
           "XTR",
-          [{ label: "1 DM", amount: 50 }],
+          [{ label: "1 DM", amount: DM_CREDIT_STARS }],
         );
         const keyboard = new InlineKeyboard()
           .url(t("payWithStarsButton", lang, { stars: "50" }), invoiceLink)
@@ -1649,13 +1650,6 @@ export async function handleLikeMessageMedia(
 
 // --- Gift feature ---
 
-const GIFTS = [
-  { id: "rose", emoji: "🌹", name: "Rose", stars: 10 },
-  { id: "chocolate", emoji: "🍫", name: "Chocolate", stars: 25 },
-  { id: "teddy", emoji: "🧸", name: "Teddy Bear", stars: 50 },
-  { id: "diamond", emoji: "💎", name: "Diamond", stars: 100 },
-];
-
 export async function startGiftSelection(
   ctx: MyContext,
   env: Env,
@@ -1767,6 +1761,7 @@ export async function handleGiftPayment(
   ctx: MyContext,
   env: Env,
   payload: string,
+  chargeId?: string,
 ): Promise<void> {
   if (!ctx.from) return;
   const userId = String(ctx.from.id);
@@ -1784,8 +1779,14 @@ export async function handleGiftPayment(
   if (!gift || senderId !== userId) return;
 
   try {
-    // Get sender name
     const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
+    // Claim the charge first: a replayed successful_payment delivery
+    // must not re-send the gift notifications.
+    if (chargeId) {
+      const claim = await client.claimGiftCharge(senderId, chargeId);
+      if (!claim.granted) return;
+    }
+    // Get sender name
     const senderRes = await client.getUser({ userId: senderId });
     const senderName = (senderRes.user?.displayName ?? "Someone") as string;
 

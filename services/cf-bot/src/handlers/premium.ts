@@ -7,12 +7,10 @@ import { createLogger } from "@meetsmatch/cf-shared";
 import { replyWithError } from "../lib/error-feedback.js";
 import type { User } from "@meetsmatch/cf-shared";
 import { t, type Language } from "../lib/i18n.js";
+import { PREMIUM_STARS, PREMIUM_PLUS_STARS } from "../lib/payments.js";
 import { showNextMatch, fetchUserLang } from "./match.js";
 
 const log = createLogger("cf-bot");
-
-const PREMIUM_STARS = 500;
-const PREMIUM_PLUS_STARS = 1000;
 
 async function advanceMatchQueueAfterAdDismiss(
   ctx: MyContext,

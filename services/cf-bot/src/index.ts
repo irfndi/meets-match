@@ -68,6 +68,7 @@ import {
   isPermanentDeliveryError,
 } from "./lib/error-feedback.js";
 import { sendAggregatedAlerts } from "./lib/admin-alerts.js";
+import { expectedStarsForPayload } from "./lib/payments.js";
 
 export interface Env {
   DB: D1Database;
@@ -547,9 +548,26 @@ function createBot(env: Env): Bot<MyContext> {
     }
   });
 
-  // Handle Telegram Stars payments
+  // Handle Telegram Stars payments. Verify payload buyer, currency and
+  // amount BEFORE the stars move: a forwarded invoice link paid by the
+  // wrong account must be rejected here, not silently discarded after
+  // successful_payment.
   bot.on("pre_checkout_query", async (ctx) => {
-    await ctx.answerPreCheckoutQuery(true).catch(() => {});
+    const query = ctx.preCheckoutQuery;
+    const expected = expectedStarsForPayload(
+      query.invoice_payload,
+      String(query.from.id),
+    );
+    const ok =
+      expected !== null &&
+      query.currency === "XTR" &&
+      query.total_amount === expected;
+    await ctx
+      .answerPreCheckoutQuery(
+        ok,
+        ok ? undefined : "Payment cannot be processed.",
+      )
+      .catch(() => {});
   });
 
   bot.on("message:successful_payment", async (ctx) => {
@@ -608,7 +626,12 @@ function createBot(env: Env): Bot<MyContext> {
         payment.telegram_payment_charge_id,
       );
     } else if (payload && payload.startsWith("gift_")) {
-      await handleGiftPayment(ctx, env, payload);
+      await handleGiftPayment(
+        ctx,
+        env,
+        payload,
+        payment.telegram_payment_charge_id,
+      );
     }
 
     if (payload && payload.startsWith("premium_")) {

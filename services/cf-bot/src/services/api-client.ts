@@ -240,6 +240,20 @@ export class ApiServiceClient implements IUserService {
     );
   }
 
+  async claimGiftCharge(
+    userId: string,
+    chargeId: string,
+  ): Promise<{ granted: boolean }> {
+    return this.request<{ granted: boolean }>(
+      `/users/${userId}/claim-gift-charge`,
+      {
+        method: "POST",
+        body: JSON.stringify({ chargeId }),
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  }
+
   async deleteMedia(
     userId: string,
     url: string,
