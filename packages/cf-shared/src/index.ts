@@ -9,4 +9,5 @@ export * from "./auth.js";
 export * from "./structured-log.js";
 export * from "./version.js";
 export * from "./media.js";
+export * from "./geo.js";
 export * from "./preferences.js";

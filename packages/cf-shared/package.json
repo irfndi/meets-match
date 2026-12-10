@@ -21,6 +21,10 @@
     "./testing/race-mocks": {
       "import": "./dist/testing/race-mocks.js",
       "types": "./dist/testing/race-mocks.d.ts"
+    },
+    "./testing/sqlite-d1": {
+      "import": "./dist/testing/sqlite-d1.js",
+      "types": "./dist/testing/sqlite-d1.d.ts"
     }
   },
   "scripts": {

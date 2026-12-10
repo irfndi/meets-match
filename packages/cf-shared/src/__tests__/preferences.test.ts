@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import * as fc from "fast-check";
 import {
   computeDefaultPreferences,
   computeAgeFromBirthDate,
@@ -205,5 +206,44 @@ describe("computeDefaultPreferences — with birthDate", () => {
     });
     expect(result.minAge).toBe(33);
     expect(result.maxAge).toBe(47);
+  });
+});
+
+describe("computeDefaultPreferences invariants (fuzz)", () => {
+  // Bug caught: clamp-order regressions producing inverted ranges
+  // (minAge > maxAge matches nobody) or out-of-bounds ages leaking
+  // into match filters for interior ages the examples never sample.
+  it("always yields 12 <= minAge <= maxAge <= 80 for integer ages", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -50, max: 150 }),
+        fc.constantFrom(
+          "male" as const,
+          "female" as const,
+          "other" as const,
+          "prefer_not_to_say" as const,
+        ),
+        (age, gender) => {
+          const prefs = computeDefaultPreferences({ age, gender });
+          if (prefs.minAge !== undefined) {
+            expect(prefs.minAge).toBeGreaterThanOrEqual(12);
+            expect(prefs.minAge).toBeLessThanOrEqual(80);
+          }
+          if (prefs.maxAge !== undefined) {
+            expect(prefs.maxAge).toBeGreaterThanOrEqual(12);
+            expect(prefs.maxAge).toBeLessThanOrEqual(80);
+          }
+          if (prefs.minAge !== undefined && prefs.maxAge !== undefined) {
+            expect(prefs.minAge).toBeLessThanOrEqual(prefs.maxAge);
+          }
+          if (prefs.minAge !== undefined && prefs.maxAge !== undefined) {
+            const clamped = Math.min(80, Math.max(12, age));
+            expect(clamped).toBeGreaterThanOrEqual(prefs.minAge);
+            expect(clamped).toBeLessThanOrEqual(prefs.maxAge);
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });
