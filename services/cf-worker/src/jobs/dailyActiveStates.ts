@@ -50,15 +50,12 @@ function pickVariant(
   return variants[idx % variants.length];
 }
 
-interface ApiStateSnapshot {
-  hasPendingLikes: boolean;
-}
-
 interface DailyActiveUser {
   id: string;
   first_name: string | null;
   language: string | null;
   daily_swipes_used: number | null;
+  has_pending_likes: number | null;
 }
 
 interface DailyPayload {
@@ -70,39 +67,6 @@ interface DailyPayload {
 interface PickedDailyType {
   type: "DAILY_LIKES_REMINDER" | "DAILY_EXPLORE_PROMPT" | "DAILY_ACTIVE_HAPPY";
   message: (name: string) => string;
-}
-
-async function fetchUserState(
-  env: Env,
-  userId: string,
-): Promise<ApiStateSnapshot> {
-  try {
-    const res = await env.API_SERVICE.fetch(
-      new Request(
-        `http://api/users/${encodeURIComponent(userId)}/pending-likes`,
-        {
-          headers: env.API_SECRET
-            ? { "x-api-secret": env.API_SECRET }
-            : undefined,
-        },
-      ),
-    );
-    if (!res.ok) return { hasPendingLikes: false };
-    const data = (await res.json()) as { pendingLikes?: unknown[] };
-    return {
-      hasPendingLikes: Array.isArray(data.pendingLikes)
-        ? data.pendingLikes.length > 0
-        : false,
-    };
-  } catch (error) {
-    log.error(
-      "fetchUserState",
-      `Failed to fetch state for ${userId}`,
-      undefined,
-      error,
-    );
-    return { hasPendingLikes: false };
-  }
 }
 
 export async function runDailyActiveStatesJob(env: Env): Promise<void> {
@@ -118,7 +82,18 @@ export async function runDailyActiveStatesJob(env: Env): Promise<void> {
         const { results } = await env.DB.prepare(
           `SELECT id, first_name, language, last_active,
                   last_daily_message_at, last_daily_message_type,
-                  daily_swipes_used, daily_likes_used
+                  daily_swipes_used, daily_likes_used,
+                  EXISTS (
+                    SELECT 1 FROM matches m
+                    WHERE m.status = 'pending'
+                      AND ((m.user1_id = users.id AND m.user2_action = 'like' AND m.user1_action = 'none')
+                        OR (m.user2_id = users.id AND m.user1_action = 'like' AND m.user2_action = 'none'))
+                      AND NOT EXISTS (
+                        SELECT 1 FROM blocks b
+                        WHERE (b.blocker_id = users.id AND b.blocked_id = CASE WHEN m.user1_id = users.id THEN m.user2_id ELSE m.user1_id END)
+                           OR (b.blocker_id = CASE WHEN m.user1_id = users.id THEN m.user2_id ELSE m.user1_id END AND b.blocked_id = users.id)
+                      )
+                  ) AS has_pending_likes
            FROM users
            WHERE is_active = 1
              AND is_sleeping = 0
@@ -171,10 +146,10 @@ export async function runDailyActiveStatesJob(env: Env): Promise<void> {
 }
 
 function pickType(
-  state: ApiStateSnapshot,
+  hasPendingLikes: boolean,
   dailySwipesUsed: number,
 ): PickedDailyType {
-  if (state.hasPendingLikes) {
+  if (hasPendingLikes) {
     return {
       type: "DAILY_LIKES_REMINDER",
       message: pickVariant(LIKES_REMINDER_VARIANTS),
@@ -204,8 +179,11 @@ function processDailyCandidate(
 
     const dailySwipesUsed =
       user.daily_swipes_used != null ? Number(user.daily_swipes_used) : 0;
-    const state = yield* Effect.promise(() => fetchUserState(env, id));
-    const { type, message: variant } = pickType(state, dailySwipesUsed);
+    const hasPendingLikes = Number(user.has_pending_likes ?? 0) === 1;
+    const { type, message: variant } = pickType(
+      hasPendingLikes,
+      dailySwipesUsed,
+    );
 
     const displayName = firstName
       ? firstName

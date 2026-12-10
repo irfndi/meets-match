@@ -96,7 +96,7 @@ async function fetchMutualMatches(env: Env, userId: string) {
 async function fetchPendingLikes(env: Env, userId: string) {
   try {
     const res = await env.API_SERVICE.fetch(
-      new Request(`http://api/users/${userId}/pending-likes`, {
+      new Request(`http://api/users/${userId}/pending-likes?summary=1`, {
         method: "GET",
         headers: env.API_SECRET
           ? { "x-api-secret": env.API_SECRET }
