@@ -96,23 +96,23 @@ importers:
     dependencies:
       '@grammyjs/conversations':
         specifier: ^2.1.1
-        version: 2.1.1(grammy@1.45.1)
+        version: 2.1.1(grammy@1.48.0)
       '@grammyjs/menu':
-        specifier: ^1.4.0
-        version: 1.4.0(grammy@1.45.1)
+        specifier: ^1.5.0
+        version: 1.5.0(grammy@1.48.0)
       '@meetsmatch/cf-shared':
         specifier: file:../../packages/cf-shared
         version: link:../../packages/cf-shared
       grammy:
-        specifier: ^1.45.1
-        version: 1.45.1
+        specifier: ^1.48.0
+        version: 1.48.0
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261208.1
         version: 5.20261208.1
       '@grammyjs/types':
-        specifier: ^4.0.0
-        version: 4.0.0
+        specifier: ^5.2.0
+        version: 5.2.0
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -848,14 +848,14 @@ packages:
     peerDependencies:
       grammy: ^1.20.1
 
-  '@grammyjs/menu@1.4.0':
-    resolution: {integrity: sha512-Q9TO9n536TwSgRpr/n73v1fJFaZ5d8cqYse2VEmepoIMwqfavXjLMjaCW/JetwzQhSv8gaaMtGsWhbktClaSUQ==}
+  '@grammyjs/menu@1.5.0':
+    resolution: {integrity: sha512-Bkizco3DmNcnfhPOBct+zy9EhP3HO8qQ4GQ+QERDdbKvlYxh7/kVIWczO739FeMU+RWhy4XL61n44Oy5ekJhGw==}
     engines: {node: '>=12.20.0 || >=14.13.1'}
     peerDependencies:
-      grammy: ^1.40.0
+      grammy: ^1.46.0
 
-  '@grammyjs/types@4.0.0':
-    resolution: {integrity: sha512-Z8lDLTvOlo12e5Vnly/vQh3JC9ppaitS1dGZ3w068gNitOd/y8tTSiib+Xm38aBGbtYGmUZwOc6afYrLs2CSTg==}
+  '@grammyjs/types@5.2.0':
+    resolution: {integrity: sha512-URnzUV3rBEkEtsHz/+/na8uDJS45eD0vXGM73Ucps2nKpdVfhT4+EyYV8lDftazVRoWN2mT2hjMzMEbSPURBhA==}
 
   '@hono/node-server@1.19.9':
     resolution: {integrity: sha512-vHL6w3ecZsky+8P5MD+eFfaGTyCeOHUIFYMGpQGbrBTSmNNoxv0if69rEZ5giu36weC5saFuznL411gRX7bJDw==}
@@ -2749,8 +2749,8 @@ packages:
   grammex@3.1.13:
     resolution: {integrity: sha512-LnPnhOBLEJEVKS8WFDVaA397L9Kq55Q9oSITJiVLHVdhAclfUkWzQv74KhvZHKL2Q09Pb1XdsrOsZ4LfTFFTEg==}
 
-  grammy@1.45.1:
-    resolution: {integrity: sha512-Y4VL/hqJMZZxwlUr5ZgM68CFu2iIeEkNLR1cY3+Ww68CIvWARDsoXFix7+31rmyC0+7L85ZI+Pq3E5JSG5+nLQ==}
+  grammy@1.48.0:
+    resolution: {integrity: sha512-/QMphprJxroslpNCFR3SFQwOobjf6uCAmz+OzK94FAVvhQxG/NmKqnkLVhnKkcZ6hruwAFKka6+34Zzg5CjAiQ==}
     engines: {node: ^12.20.0 || >=14.13.1}
 
   graphmatch@1.1.1:
@@ -4294,15 +4294,15 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@grammyjs/conversations@2.1.1(grammy@1.45.1)':
+  '@grammyjs/conversations@2.1.1(grammy@1.48.0)':
     dependencies:
-      grammy: 1.45.1
+      grammy: 1.48.0
 
-  '@grammyjs/menu@1.4.0(grammy@1.45.1)':
+  '@grammyjs/menu@1.5.0(grammy@1.48.0)':
     dependencies:
-      grammy: 1.45.1
+      grammy: 1.48.0
 
-  '@grammyjs/types@4.0.0': {}
+  '@grammyjs/types@5.2.0': {}
 
   '@hono/node-server@1.19.9(hono@4.11.4)':
     dependencies:
@@ -5827,9 +5827,9 @@ snapshots:
 
   grammex@3.1.13: {}
 
-  grammy@1.45.1:
+  grammy@1.48.0:
     dependencies:
-      '@grammyjs/types': 4.0.0
+      '@grammyjs/types': 5.2.0
       abort-controller: 3.0.0
       debug: 4.4.3
       node-fetch: 2.7.0
