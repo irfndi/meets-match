@@ -54,5 +54,4 @@ describe("runDLQHealthCheck", () => {
     await runDLQHealthCheck(env);
     expect(env.DB.prepare).toHaveBeenCalled();
   });
-
 });

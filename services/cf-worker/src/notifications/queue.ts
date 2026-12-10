@@ -200,7 +200,9 @@ export async function sweepPendingNotifications(
     let payload: NotificationMessage["payload"];
     if (row.payload) {
       try {
-        payload = JSON.parse(String(row.payload)) as NotificationMessage["payload"];
+        payload = JSON.parse(
+          String(row.payload),
+        ) as NotificationMessage["payload"];
       } catch {
         payload = undefined;
       }
