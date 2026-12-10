@@ -14,7 +14,10 @@ import {
   getMissingFieldsDisplay,
   isPhoneVerified,
 } from "../lib/user-utils.js";
-import { promptPhoneVerification } from "../lib/conversations.js";
+import {
+  promptPhoneVerification,
+  hasSkippedPhone,
+} from "../lib/conversations.js";
 import {
   getNotifications,
   removeNotification,
@@ -146,7 +149,10 @@ export const matchesCommand = async (
     }
 
     lang = (user.language as Language) ?? "en";
-    if (!isPhoneVerified(user)) {
+    if (
+      !isPhoneVerified(user) &&
+      !(await hasSkippedPhone(env.KV, String(ctx.from.id)))
+    ) {
       await promptPhoneVerification(ctx, env, lang);
       return;
     }

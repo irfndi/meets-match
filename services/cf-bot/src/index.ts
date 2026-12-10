@@ -170,6 +170,33 @@ function createBot(env: Env): Bot<MyContext> {
     if (ctx.message?.text?.startsWith("/")) return next();
     // Skip language selection callbacks so onboarding doesn't block language persistence
     if (ctx.callbackQuery?.data?.startsWith("lang:")) return next();
+    // Main-menu entries manage their own incomplete states in their
+    // handlers (profile shows missing fields, /match re-gates), so
+    // forcing onboarding here made the menu decorative.
+    const menuText = ctx.message?.text;
+    if (
+      menuText === MENU_FIND_MATCH ||
+      menuText === MENU_MY_MATCHES ||
+      menuText === MENU_PROFILE ||
+      menuText === MENU_SETTINGS ||
+      menuText === MENU_PREMIUM ||
+      menuText === MENU_REFERRAL
+    ) {
+      return next();
+    }
+    const callbackData = ctx.callbackQuery?.data;
+    if (
+      callbackData &&
+      (callbackData.startsWith("profile:") ||
+        callbackData.startsWith("settings:") ||
+        callbackData.startsWith("settings-lang:") ||
+        callbackData.startsWith("premium:") ||
+        callbackData.startsWith("referral:") ||
+        callbackData.startsWith("media:") ||
+        callbackData === "menu:main")
+    ) {
+      return next();
+    }
     // Skip pre-checkout queries (payment flow must not be blocked)
     if (ctx.preCheckoutQuery) return next();
     // Skip if already in any conversation (let conversation handlers process input)

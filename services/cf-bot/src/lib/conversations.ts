@@ -302,6 +302,7 @@ export async function continueOnboarding(
       const phoneKeyboard = {
         keyboard: [
           [{ text: t("phoneVerifyButton", lang), request_contact: true }],
+          [{ text: t("phoneSkipButton", lang) }],
         ],
         resize_keyboard: true,
         one_time_keyboard: true,
@@ -386,6 +387,14 @@ export async function checkMandatoryUpdates(
 
     // Check if birthDate is missing for migrated age-only profiles
     const lang: Language = (user.language as Language) ?? "en";
+    if (ctx.message?.text === t("phoneSkipButton", lang)) {
+      await markPhoneSkipped(env.KV, userId);
+      await clearConversationState(env.KV, userId);
+      await ctx.reply(t("phoneSkipped", lang), {
+        reply_markup: getMainMenuKeyboard(),
+      });
+      return true;
+    }
     if (!user.birthDate && user.age) {
       await startConversation(env.KV, userId, "birthdate");
       await ctx.reply(t("conversationBirthDateUpdateRequired", lang), {
@@ -400,7 +409,7 @@ export async function checkMandatoryUpdates(
       await continueOnboarding(ctx, env, userId, lang);
       return true;
     }
-    if (!isPhoneVerified(user)) {
+    if (!isPhoneVerified(user) && !(await hasSkippedPhone(env.KV, userId))) {
       await promptPhoneVerification(ctx, env, lang);
       return true;
     }
@@ -526,13 +535,42 @@ async function verifyLocation(
 
 // --- Phone verification helpers ---
 
+const PHONE_SKIPPED_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+export async function hasSkippedPhone(
+  kv: KVNamespace,
+  userId: string,
+): Promise<boolean> {
+  try {
+    return !!(await kv.get(`phone_skipped:${userId}`));
+  } catch {
+    return false;
+  }
+}
+
+export async function markPhoneSkipped(
+  kv: KVNamespace,
+  userId: string,
+): Promise<void> {
+  try {
+    await kv.put(`phone_skipped:${userId}`, "1", {
+      expirationTtl: PHONE_SKIPPED_TTL_SECONDS,
+    });
+  } catch {
+    // Best-effort: worst case the prompt reappears next session.
+  }
+}
+
 export async function promptPhoneVerification(
   ctx: MyContext,
   env: Env,
   lang: Language = "en",
 ): Promise<void> {
   const keyboard = {
-    keyboard: [[{ text: t("phoneVerifyButton", lang), request_contact: true }]],
+    keyboard: [
+      [{ text: t("phoneVerifyButton", lang), request_contact: true }],
+      [{ text: t("phoneSkipButton", lang) }],
+    ],
     resize_keyboard: true,
     one_time_keyboard: true,
   };

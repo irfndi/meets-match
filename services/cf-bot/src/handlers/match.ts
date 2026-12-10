@@ -28,6 +28,7 @@ import {
   getConversationState,
   setConversationState,
   clearConversationState,
+  hasSkippedPhone,
 } from "../lib/conversations.js";
 
 interface NotificationPayload {
@@ -740,7 +741,7 @@ export const matchCommand = async (ctx: MyContext, env: Env): Promise<void> => {
       return;
     }
 
-    if (!isPhoneVerified(user)) {
+    if (!isPhoneVerified(user) && !(await hasSkippedPhone(env.KV, userId))) {
       await promptPhoneVerification(ctx, env, lang);
       return;
     }
