@@ -56,6 +56,42 @@ interface MatchDbRow {
 import { UserRepository } from "./user.js";
 import { BlockRepository } from "./block.js";
 
+/** Leaf D1 helpers for Effect.gen composition (see queue.ts pattern). */
+function dbFirst(
+  db: D1Database,
+  op: string,
+  sql: string,
+  ...params: unknown[]
+): Effect.Effect<MatchDbRow | null, DatabaseError, never> {
+  return Effect.tryPromise({
+    try: async () => {
+      const row = await db
+        .prepare(sql)
+        .bind(...params)
+        .first<MatchDbRow>();
+      return row ?? null;
+    },
+    catch: (error) => new DatabaseError(op, error),
+  });
+}
+
+function dbRun(
+  db: D1Database,
+  op: string,
+  sql: string,
+  ...params: unknown[]
+): Effect.Effect<void, DatabaseError, never> {
+  return Effect.tryPromise({
+    try: async () => {
+      await db
+        .prepare(sql)
+        .bind(...params)
+        .run();
+    },
+    catch: (error) => new DatabaseError(op, error),
+  });
+}
+
 /**
  * Parse a SQLite CURRENT_TIMESTAMP string as UTC.
  * SQLite stores timestamps as 'YYYY-MM-DD HH:MM:SS' (no 'T' or 'Z'),
@@ -189,55 +225,59 @@ export class MatchRepository {
   create(
     req: CreateMatchRequest,
   ): Effect.Effect<typeof Match.Type, DatabaseError | ValidationError, never> {
-    return Effect.tryPromise({
-      try: async () => {
-        // Normalize pair ordering to prevent duplicates
-        const [u1, u2] = [req.user1Id, req.user2Id].sort();
+    const db = this.db;
+    const blockRepo = this.blockRepo;
+    const toMatch = (row: MatchDbRow) => this.toMatch(row);
+    return Effect.gen(function* () {
+      // Normalize pair ordering to prevent duplicates
+      const [u1, u2] = [req.user1Id, req.user2Id].sort();
 
-        // TOCTOU: this pre-check is not atomic with the INSERT below — a
-        // block created between the check and the write could slip through.
-        // Folding the no-block condition into the SQL would require schema
-        // changes, so the pre-check is kept as the established pattern.
-        if (this.blockRepo) {
-          const blocked = await Effect.runPromise(
-            this.blockRepo.isBlocked({ userId: u1, otherUserId: u2 }),
-          );
-          if (blocked) {
-            throw new ValidationError(
+      // TOCTOU: this pre-check is not atomic with the INSERT below — a
+      // block created between the check and the write could slip through.
+      // Folding the no-block condition into the SQL would require schema
+      // changes, so the pre-check is kept as the established pattern.
+      if (blockRepo) {
+        const blocked = yield* blockRepo
+          .isBlocked({ userId: u1, otherUserId: u2 })
+          .pipe(Effect.mapError((e) => new DatabaseError("create", e)));
+        if (blocked) {
+          return yield* Effect.fail(
+            new ValidationError(
               "blocked",
               "Cannot interact with a blocked user",
-            );
-          }
+            ),
+          );
         }
+      }
 
-        // Check if match already exists
-        const existing = await this.db
-          .prepare("SELECT * FROM matches WHERE user1_id = ? AND user2_id = ?")
-          .bind(u1, u2)
-          .first();
-        if (existing) {
-          return this.toMatch(existing);
-        }
+      // Check if match already exists
+      const existing = yield* dbFirst(
+        db,
+        "create",
+        "SELECT * FROM matches WHERE user1_id = ? AND user2_id = ?",
+        u1,
+        u2,
+      );
+      if (existing) {
+        return toMatch(existing);
+      }
 
-        const id = crypto.randomUUID();
-        await this.db
-          .prepare(
-            `INSERT INTO matches (id, user1_id, user2_id, status, score, created_at, updated_at, matched_at, user1_action, user2_action)
-           VALUES (?, ?, ?, 'pending', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL, 'none', 'none')`,
-          )
-          .bind(id, u1, u2)
-          .run();
-        return {
-          id,
-          user1Id: u1,
-          user2Id: u2,
-          status: "PENDING" as const,
-        } as typeof Match.Type;
-      },
-      catch: (error) =>
-        error instanceof ValidationError
-          ? error
-          : new DatabaseError("create", error),
+      const id = crypto.randomUUID();
+      yield* dbRun(
+        db,
+        "create",
+        `INSERT INTO matches (id, user1_id, user2_id, status, score, created_at, updated_at, matched_at, user1_action, user2_action)
+         VALUES (?, ?, ?, 'pending', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL, 'none', 'none')`,
+        id,
+        u1,
+        u2,
+      );
+      return {
+        id,
+        user1Id: u1,
+        user2Id: u2,
+        status: "PENDING" as const,
+      } as typeof Match.Type;
     });
   }
 
@@ -248,100 +288,111 @@ export class MatchRepository {
     NotFoundError | DatabaseError | ValidationError,
     never
   > {
-    return Effect.tryPromise({
-      try: async () => {
-        const match = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        if (!match) throw new NotFoundError("Match", req.matchId);
+    const db = this.db;
+    const blockRepo = this.blockRepo;
+    const userRepo = this.userRepo;
+    const toMatch = (row: MatchDbRow) => this.toMatch(row);
+    return Effect.gen(function* () {
+      const match = yield* dbFirst(
+        db,
+        "like",
+        "SELECT * FROM matches WHERE id = ?",
+        req.matchId,
+      );
+      if (!match) {
+        return yield* Effect.fail(new NotFoundError("Match", req.matchId));
+      }
 
-        const row = this.toMatch(match);
-        if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
-          throw new ValidationError("userId", "User is not part of this match");
-        }
-        const isUser1 = row.user1Id === req.userId;
-        const actionCol = isUser1 ? "user1_action" : "user2_action";
-        const otherAction = isUser1 ? row.user2Action : row.user1Action;
+      const row = toMatch(match);
+      if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
+        return yield* Effect.fail(
+          new ValidationError("userId", "User is not part of this match"),
+        );
+      }
+      const isUser1 = row.user1Id === req.userId;
+      const actionCol = isUser1 ? "user1_action" : "user2_action";
+      const otherAction = isUser1 ? row.user2Action : row.user1Action;
 
-        // TOCTOU: pre-check is not atomic with the UPDATE below; a block
-        // created in between could slip through. Atomic SQL would require
-        // schema changes, so the pre-check is kept as the established pattern.
-        if (this.blockRepo) {
-          const otherId = isUser1 ? row.user2Id : row.user1Id;
-          const blocked = await Effect.runPromise(
-            this.blockRepo.isBlocked({
-              userId: req.userId,
-              otherUserId: otherId,
-            }),
-          );
-          if (blocked) {
-            throw new ValidationError(
+      // TOCTOU: pre-check is not atomic with the UPDATE below; a block
+      // created in between could slip through. Atomic SQL would require
+      // schema changes, so the pre-check is kept as the established pattern.
+      if (blockRepo) {
+        const otherId = isUser1 ? row.user2Id : row.user1Id;
+        const blocked = yield* blockRepo
+          .isBlocked({ userId: req.userId, otherUserId: otherId })
+          .pipe(Effect.mapError((e) => new DatabaseError("like", e)));
+        if (blocked) {
+          return yield* Effect.fail(
+            new ValidationError(
               "blocked",
               "Cannot interact with a blocked user",
-            );
-          }
-        }
-
-        // Daily-limit enforcement server-side (bot pre-check is bypassable
-        // via stale cards/direct API calls). Mirrors the blockRepo
-        // optional-dependency pattern when userRepo is present.
-        if (this.userRepo) {
-          const status = await Effect.runPromise(
-            this.userRepo.getInteractionStatus(req.userId),
-          ).catch(() => null);
-          if (status?.tier === "free" && status.likesRemaining <= 0) {
-            throw new ValidationError(
-              "likesRemaining",
-              "Daily like limit reached",
-            );
-          }
-        }
-
-        // Build update fields
-        const updates: string[] = [`${actionCol} = 'like'`];
-        const values: unknown[] = [];
-
-        if (req.message && (req.message.text || req.message.mediaUrl)) {
-          updates.push("like_message = ?");
-          values.push(
-            JSON.stringify({
-              fromUserId: req.userId,
-              text: req.message.text ?? null,
-              mediaUrl: req.message.mediaUrl ?? null,
-              createdAt: new Date().toISOString(),
-            }),
+            ),
           );
         }
+      }
 
-        updates.push("updated_at = CURRENT_TIMESTAMP");
-        values.push(req.matchId);
-
-        await this.db
-          .prepare(`UPDATE matches SET ${updates.join(", ")} WHERE id = ?`)
-          .bind(...values)
-          .run();
-
-        const isMutual = otherAction === "LIKE";
-        if (isMutual) {
-          await this.db
-            .prepare(
-              "UPDATE matches SET status = 'matched', matched_at = CURRENT_TIMESTAMP WHERE id = ?",
-            )
-            .bind(req.matchId)
-            .run();
+      // Daily-limit enforcement server-side (bot pre-check is bypassable
+      // via stale cards/direct API calls). Mirrors the blockRepo
+      // optional-dependency pattern when userRepo is present.
+      if (userRepo) {
+        const status = yield* userRepo
+          .getInteractionStatus(req.userId)
+          .pipe(Effect.catch(() => Effect.succeed(null)));
+        if (status?.tier === "free" && status.likesRemaining <= 0) {
+          return yield* Effect.fail(
+            new ValidationError("likesRemaining", "Daily like limit reached"),
+          );
         }
+      }
 
-        const updated = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        return { isMutual, match: this.toMatch(updated!) };
-      },
-      catch: (error) =>
-        error instanceof NotFoundError || error instanceof ValidationError
-          ? error
-          : new DatabaseError("like", error),
+      // Build update fields
+      const updates: string[] = [`${actionCol} = 'like'`];
+      const values: unknown[] = [];
+
+      if (req.message && (req.message.text || req.message.mediaUrl)) {
+        updates.push("like_message = ?");
+        values.push(
+          JSON.stringify({
+            fromUserId: req.userId,
+            text: req.message.text ?? null,
+            mediaUrl: req.message.mediaUrl ?? null,
+            createdAt: new Date().toISOString(),
+          }),
+        );
+      }
+
+      updates.push("updated_at = CURRENT_TIMESTAMP");
+      values.push(req.matchId);
+
+      yield* dbRun(
+        db,
+        "like",
+        `UPDATE matches SET ${updates.join(", ")} WHERE id = ?`,
+        ...values,
+      );
+
+      const isMutual = otherAction === "LIKE";
+      if (isMutual) {
+        yield* dbRun(
+          db,
+          "like",
+          "UPDATE matches SET status = 'matched', matched_at = CURRENT_TIMESTAMP WHERE id = ?",
+          req.matchId,
+        );
+      }
+
+      const updated = yield* dbFirst(
+        db,
+        "like",
+        "SELECT * FROM matches WHERE id = ?",
+        req.matchId,
+      );
+      if (!updated) {
+        return yield* Effect.fail(
+          new DatabaseError("like", new Error("match vanished after update")),
+        );
+      }
+      return { isMutual, match: toMatch(updated) };
     });
   }
 
