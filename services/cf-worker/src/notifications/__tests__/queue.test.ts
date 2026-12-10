@@ -185,10 +185,10 @@ describe("NotificationQueueConsumer", () => {
     expect(dlqUpdate).toBeDefined();
   });
 
-  it("bails out (acks without delivering) when atomic claim finds zero rows", async () => {
-    // Conditional UPDATE WHERE status IN ('pending', 'failed') returns
-    // meta.changes=0 once a sibling consumer already moved the row out
-    // of a retryable status — so the bot must not be called.
+  it("retries (does not ack) when atomic claim finds zero rows on a non-terminal row", async () => {
+    // Formal finding: acking away the last copy while another consumer
+    // holds (or crashed holding) the claim loses the notification.
+    // Claim-zero on a non-terminal row must retry via redelivery.
     const { consumer, bot } = createConsumer(
       [{ id: "n1", status: "pending" }],
       { ok: true },
@@ -201,6 +201,26 @@ describe("NotificationQueueConsumer", () => {
     });
     await consumer.processBatch({ messages: [msg] } as any);
     expect(bot.fetch).not.toHaveBeenCalled();
+    expect(msg.ack).not.toHaveBeenCalled();
+    expect(msg.retry).toHaveBeenCalled();
+  });
+
+  it("reclaims a stale processing row and delivers", async () => {
+    // Holder crashed mid-delivery: row stuck in 'processing'. The
+    // reclaim clause (updated_at older than 2 minutes) lets this
+    // consumer claim it and deliver exactly once.
+    const { consumer, bot } = createConsumer(
+      [{ id: "n1", status: "processing" }],
+      { ok: true },
+      () => ({ changes: 1 }),
+    );
+    const msg = createMessage({
+      notificationId: "n1",
+      userId: "u1",
+      type: "LIKE",
+    });
+    await consumer.processBatch({ messages: [msg] } as any);
+    expect(bot.fetch).toHaveBeenCalledTimes(1);
     expect(msg.ack).toHaveBeenCalled();
   });
 
