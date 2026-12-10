@@ -60,9 +60,18 @@ export default Stack(
       },
     );
 
-    // Optional shared secret; empty when unset (mirrors old behavior where
-    // an unset secret let requests through locally).
-    const apiSecret = Config.redacted("API_SECRET").pipe(
+    // Shared service secret: required in prod (fail at deploy time when
+    // CI secret is empty), optional in dev where unset means fail-open
+    // for local service-binding-only traffic. The cf-api router also
+    // fails closed in production if this is ever empty at runtime.
+    const apiSecret = isProd
+      ? Config.redacted("API_SECRET")
+      : Config.redacted("API_SECRET").pipe(
+          Config.withDefault(Redacted.make("")),
+        );
+    // Human-admin secret (error-report status endpoint only). Optional
+    // binding; the endpoint fails closed (503) when unset.
+    const adminSecret = Config.redacted("ADMIN_SECRET").pipe(
       Config.withDefault(Redacted.make("")),
     );
 
@@ -77,6 +86,7 @@ export default Stack(
         MEDIA_BUCKET: MEDIA,
         ENVIRONMENT: environment,
         API_SECRET: apiSecret,
+        ADMIN_SECRET: adminSecret,
       },
     });
 
@@ -96,12 +106,14 @@ export default Stack(
       // Each stage talks to its own Telegram bot: prod uses BOT_TOKEN, dev
       // uses BOT_TOKEN_DEV so the staging bot never replies as the prod bot.
       BOT_TOKEN: Config.redacted(isProd ? "BOT_TOKEN" : "BOT_TOKEN_DEV"),
-      TELEGRAM_WEBHOOK_SECRET: Config.redacted("TELEGRAM_WEBHOOK_SECRET").pipe(
-        Config.withDefault(Redacted.make("")),
-      ),
+      TELEGRAM_WEBHOOK_SECRET: isProd
+        ? Config.redacted("TELEGRAM_WEBHOOK_SECRET")
+        : Config.redacted("TELEGRAM_WEBHOOK_SECRET").pipe(
+            Config.withDefault(Redacted.make("")),
+          ),
       API_SECRET: apiSecret,
+      ADMIN_CHAT_ID: Config("ADMIN_CHAT_ID").pipe(Config.withDefault("")),
     };
-    if (!isProd) botEnv.ADMIN_CHAT_ID = "1082762347";
 
     const Bot = yield* Cloudflare.Worker("Bot", {
       name: isProd ? "meetsmatch-bot" : "meetsmatch-bot-dev",

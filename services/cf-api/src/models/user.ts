@@ -182,23 +182,13 @@ export class UserRepository {
           maskSet = new Set(req.updateMask);
         }
 
-        // Privileged fields are only writable when explicitly listed in
-        // updateMask (e.g. by an internal service or cron), never by a
-        // generic caller.
-        const PRIVILEGED_FIELDS = new Set([
-          "subscriptionTier",
-          "subscriptionExpiresAt",
-          "dmCredits",
-          "referralBonusSwipes",
-          "dailySwipesUsed",
-          "dailySwipesResetAt",
-        ]);
-        const shouldWrite = (field: string): boolean => {
-          if (PRIVILEGED_FIELDS.has(field)) {
-            return maskSet ? maskSet.has(field) : false;
-          }
-          return maskSet ? maskSet.has(field) : true;
-        };
+        // Entitlement fields (subscription tier/expiry, DM credits,
+        // referral counters, daily quotas) are deliberately NOT writable
+        // through this generic update — they change only via their
+        // dedicated payment/referral methods. Previously listing them in
+        // a caller-supplied updateMask was enough to mint premium.
+        const shouldWrite = (field: string): boolean =>
+          maskSet ? maskSet.has(field) : true;
 
         // Ensure user exists (upsert — create if missing)
         const existing = await this.db
@@ -316,53 +306,6 @@ export class UserRepository {
         if (user.language !== undefined && shouldWrite("language")) {
           fields.push("language = ?");
           values.push(user.language);
-        }
-        if (
-          user.subscriptionTier !== undefined &&
-          shouldWrite("subscriptionTier")
-        ) {
-          fields.push("subscription_tier = ?");
-          values.push(user.subscriptionTier);
-        }
-        if (
-          user.subscriptionExpiresAt !== undefined &&
-          shouldWrite("subscriptionExpiresAt")
-        ) {
-          fields.push("subscription_expires_at = ?");
-          values.push(user.subscriptionExpiresAt);
-        }
-        if (
-          user.dailySwipesUsed !== undefined &&
-          shouldWrite("dailySwipesUsed")
-        ) {
-          fields.push("daily_swipes_used = ?");
-          values.push(user.dailySwipesUsed);
-        }
-        if (
-          user.dailySwipesResetAt !== undefined &&
-          shouldWrite("dailySwipesResetAt")
-        ) {
-          fields.push("daily_swipes_reset_at = ?");
-          values.push(user.dailySwipesResetAt);
-        }
-        if (user.referralCode !== undefined && shouldWrite("referralCode")) {
-          fields.push("referral_code = ?");
-          values.push(user.referralCode);
-        }
-        if (user.referredBy !== undefined && shouldWrite("referredBy")) {
-          fields.push("referred_by = ?");
-          values.push(user.referredBy);
-        }
-        if (user.referralCount !== undefined && shouldWrite("referralCount")) {
-          fields.push("referral_count = ?");
-          values.push(user.referralCount);
-        }
-        if (
-          user.referralBonusSwipes !== undefined &&
-          shouldWrite("referralBonusSwipes")
-        ) {
-          fields.push("referral_bonus_swipes = ?");
-          values.push(user.referralBonusSwipes);
         }
 
         if (fields.length === 0) {
