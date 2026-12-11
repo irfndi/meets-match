@@ -54,6 +54,31 @@ jobs:
       - name: Verify notification queue (TLA+ via everystate)
         run: pnpm verify:notifications
 
+  lean-age:
+    name: Lean age proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache Lean toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: lean-${{ hashFiles('formal/age/lean-toolchain') }}
+
+      - name: Install Lean (pinned)
+        run: |
+          if [ ! -x "$HOME/.elan/bin/lean" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install leanprover/lean4:v4.34.0
+
+      - name: Verify age proof
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd formal/age && lean Age.lean
+
   deploy-dev:
     name: Deploy (dev)
     if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-pre') || contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') || contains(github.ref, '-snapshot') || contains(github.ref, '-nightly') || contains(github.ref, '-canary') || contains(github.ref, '-dev')))

@@ -101,6 +101,11 @@ holds only traps, taste, and concrete pointers. Do not grow it — add a check
 - `formal/notifications/NotificationQueueFixed.tla` (everystate, no Java):
   `pnpm verify:notifications`. Method + sync protocol:
   `skills/verify-notification-queue/SKILL.md`.
+- Age arithmetic (Lean 4.34.0 core, no Mathlib):
+  `formal/age/Age.lean` — `pnpm verify:age`. Proves a port of
+  `computeAgeFromBirthDate` (validity incl. leap Feb 29, monotonicity,
+  birthday-exact increment, 12–80 gate characterization); parsing/clock
+  glue stays covered by TS tests. Keep spec and `preferences.ts` in sync.
 
 ## Pointers
 

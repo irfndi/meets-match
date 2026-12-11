@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:notifications": "everystate formal/notifications/NotificationQueueFixed.tla",
+    "verify:age": "bash -c 'cd formal/age && lean Age.lean'",
     "lint": "oxlint .",
     "policy:check": "node scripts/check-repo-policy.mjs",
     "format": "oxfmt --write .",

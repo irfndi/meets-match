@@ -58,12 +58,19 @@ code cannot actually take (e.g. two steps the code performs atomically in
 one SQL statement), the model is wrong — fix the model, not the
 invariant. Replay real-code bugs as unit tests before fixing.
 
-## Lean follow-up (not active)
+## Lean age proof (active, separate target)
 
-Target was `computeAgeFromBirthDate` with explicit `today` (monotone,
-birthday-exact, defined iff 12 ≤ age ≤ 80). Blocked on the exact Lean
-v4.34.1 toolchain the statechart renderer pins; revisit only after a
-successful install. Not tracked as work.
+`formal/age/Age.lean` (Lean 4.34.0 core, no Mathlib) proves a port of
+`computeAgeFromBirthDate` (`packages/cf-shared/src/preferences.ts`) with
+explicit `today`: calendar validity incl. leap Feb 29, monotonicity,
+birthday-exact increment, and defined-iff-valid-and-12≤age≤80. Run:
+`pnpm verify:age` (CI job `lean-age`, toolchain pinned in
+`formal/age/lean-toolchain`). Scope honesty: this proves the ported logic,
+not the TS parsing/JS-Date/clock glue — TS tests remain the evidence for
+those. Sync rule: any change to validity/birthday/gate logic in
+`preferences.ts` changes `Age.lean` in the same PR. (The v4.34.1 pin that
+blocked this earlier belonged only to the external statechart renderer;
+plain core Lean needs no such pin beyond the tested 4.34.0.)
 
 ## Maintenance
 
