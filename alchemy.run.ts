@@ -113,7 +113,7 @@ export default Stack(
             Config.withDefault(Redacted.make("")),
           ),
       API_SECRET: apiSecret,
-      ADMIN_CHAT_ID: Config("ADMIN_CHAT_ID").pipe(Config.withDefault("")),
+      ADMIN_CHAT_ID: Config.String("ADMIN_CHAT_ID").pipe(Config.withDefault("")),
       ADMIN_SECRET: adminSecret,
     };
 
