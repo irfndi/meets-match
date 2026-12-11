@@ -9,11 +9,14 @@ build/
 *.swp
 *.swo
 
-# Environment variables
+# Environment variables and secrets (never track real values)
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+*.pem
+*.key
+id_rsa*
+secrets.json
 
 # Logs
 log/
@@ -30,14 +33,14 @@ node_modules/
 # Cloudflare Workers
 .wrangler/
 .dev.vars
+.dev.vars.*
+!.dev.vars.example
 
 # Alchemy local state (version check, logs, credentials cache)
 .alchemy/
 
-# Clawpatch
-.clawpatch/*
-!.clawpatch/config.json
-!.clawpatch/project.json
+# Clawpatch (local tool state, never tracked)
+.clawpatch/
 
 # Local tooling workspace (deepsec security tool, omo agent state)
 .deepsec/

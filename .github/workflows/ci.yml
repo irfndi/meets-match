@@ -33,15 +33,26 @@ jobs:
       - name: Format check (oxfmt)
         run: pnpm format:check
 
+      - name: Repo policy check
+        run: pnpm policy:check
+
+      - name: PR title check
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/check-repo-policy.mjs --pr-title "$PR_TITLE"
+
       - name: Fast type check (tsc)
         run: pnpm typecheck:fast
-        continue-on-error: true
 
       - name: Safe type check (tsc)
         run: pnpm typecheck:safe
 
-      - name: Test
-        run: pnpm test
+      - name: Test with coverage
+        run: pnpm exec vitest run --coverage
+
+      - name: Verify notification queue (TLA+ via everystate)
+        run: pnpm verify:notifications
 
   deploy-dev:
     name: Deploy (dev)

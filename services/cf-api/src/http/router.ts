@@ -1014,8 +1014,9 @@ export class ApiRouter {
           400,
         );
       }
-      console.log(
-        `[api:media] Registering pre-uploaded ${fileType} for user ${userId}: ${publicUrl}`,
+      log.info(
+        "registerMedia",
+        `Registering pre-uploaded ${fileType} for user ${userId}: ${publicUrl}`,
       );
 
       const mediaItem = {

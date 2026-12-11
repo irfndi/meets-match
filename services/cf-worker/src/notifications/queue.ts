@@ -341,8 +341,8 @@ function deliverOrMarkFailed(
     // Atomic claim: only one consumer can transition a row from a retryable
     // status ('pending' or 'failed') into 'processing'. A row stuck in
     // 'processing' for over 2 minutes (holder crashed mid-delivery) is
-    // reclaimable — this closes the lost-notification window proven by
-    // formal/notifications/NotificationQueue.tla.
+    // reclaimable — this closes the lost-notification window modelled in
+    // formal/notifications/NotificationQueueFixed.tla.
     const claim = yield* dbRunWithChanges(
       db,
       "UPDATE notifications SET status = 'processing', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND (status IN ('pending', 'failed') OR (status = 'processing' AND updated_at < datetime('now', '-2 minutes')))",

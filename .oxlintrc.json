@@ -15,6 +15,7 @@
     "anti-slop/no-conditional-empty-object-spread": "error",
     "anti-slop/no-known-value-widening": "error",
     "anti-slop/no-object-parameters": "error",
+    "anti-slop/no-run-promise-in-try-promise": "warn",
     "anti-slop/no-runtime-typeof": "error",
     "anti-slop/no-shape-in-symbol-names": "error",
     "anti-slop/no-unknown-parameters": "error",
@@ -23,6 +24,28 @@
     "anti-slop/no-widen-then-assert": "error",
     "no-misused-new": "off",
     "require-yield": "off",
-    "no-non-null-asserted-optional-chain": "off"
-  }
+    "no-non-null-asserted-optional-chain": "off",
+    "effecttsgo/outdated-api": "error",
+    "effecttsgo/run-effect-inside-effect": "warn",
+    "effecttsgo/global-console": "warn",
+    "import/extensions": [
+      "error",
+      "always",
+      { "ignorePackages": true, "checkTypeImports": true }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["services/cf-api/src/http/**/*.ts"],
+      "rules": {
+        "effecttsgo/global-console": "error"
+      }
+    },
+    {
+      "files": ["packages/cf-shared/src/structured-log.ts", "scripts/**/*.ts"],
+      "rules": {
+        "effecttsgo/global-console": "off"
+      }
+    }
+  ]
 }
