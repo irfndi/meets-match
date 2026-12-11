@@ -42,18 +42,18 @@ The entire application runs on **Cloudflare Workers** as four independently depl
 
 ## Technology Stack
 
-- **Runtime**: Cloudflare Workers (`compatibility_date = "2026-05-01"`, `nodejs_compat` flag)
+- **Runtime**: Cloudflare Workers (deployed via Alchemy; no `compatibility_date` is set in `alchemy.run.ts` — only the local D1 tooling config `services/cf-api/wrangler.toml` pins `2026-05-01` + `nodejs_compat`)
 - **Language**: TypeScript 7.0.2 (native), ES2024 target, ES2022 modules, `"type": "module"`
 - **Package Manager**: pnpm 11.1.2 (workspaces enabled)
 - **Monorepo**: pnpm workspaces (`packages/*`, `services/cf-*`)
-- **FP Framework**: [Effect TS](https://effect.website/) (4.0.0-rc.109) — typed error handling, schemas, and composable effects in cf-shared/cf-api/cf-worker
-- **Infrastructure**: [Alchemy](https://alchemy.run) (2.0.0-beta.72) — `alchemy.run.ts` declares all Workers + Cloudflare resources as one Effect stack; deploys replace per-service `wrangler.toml` flows
-- **Bot Framework**: [Grammy](https://grammy.dev/) (^1.45.1) with `@grammyjs/conversations` and `@grammyjs/menu`
+- **FP Framework**: [Effect TS](https://effect.website/) (4.2.1) — typed error handling, schemas, and composable effects in cf-shared/cf-api/cf-worker
+- **Infrastructure**: [Alchemy](https://alchemy.run) (2.0.0-beta.88) — `alchemy.run.ts` declares all Workers + Cloudflare resources as one Effect stack; deploys replace per-service `wrangler.toml` flows
+- **Bot Framework**: [Grammy](https://grammy.dev/) (^1.48.0) with `@grammyjs/conversations` and `@grammyjs/menu`
 - **HTTP Routing**: Custom request router in cf-api (no external framework)
 - **Database**: Cloudflare D1 (SQLite) with raw SQL via `D1Database.prepare()`; migrations applied automatically on alchemy deploy (`migrationsDir` in `alchemy.run.ts`)
-- **Testing**: Vitest (^4.1.10) with `@vitest/coverage-v8`, `fast-check` for property-based tests
-- **Lint**: Oxlint (^1.77.0) with the `effecttsgo` plugin — type-aware linting patched by `@effect/tsgo` (see `.oxlintrc.json`)
-- **Format**: Oxfmt (^0.63.0) with `.oxfmtrc.json` (prettier-compatible defaults)
+- **Testing**: Vitest (^5.1.2) with `@vitest/coverage-v8`, `fast-check` for property-based tests
+- **Lint**: Oxlint (1.97.0, exact-pinned with `@oxlint/plugins` + `oxlint-tsgolint`) with the `effecttsgo` plugin — type-aware linting patched by `@effect/tsgo` (see `.oxlintrc.json`)
+- **Format**: Oxfmt (^0.82.0) with `.oxfmtrc.json` (prettier-compatible defaults)
 - **Type checking**: `tsc` incremental per project (fast) and `tsc --build --force` (safe)
 - **Version Generation**: Custom `scripts/generate-version.ts` (git tag or short hash)
 
@@ -80,7 +80,6 @@ The entire application runs on **Cloudflare Workers** as four independently depl
 │       │   ├── errors.ts     # NotFoundError, ValidationError, DatabaseError, AppError
 │       │   ├── structured-log.ts  # JSON structured logger (createLogger)
 │       │   ├── media.ts      # R2 media key/url helpers
-│       │   ├── config.ts     # Effect Config layer
 │       │   ├── version.ts    # VersionInfo type + formatDuration
 │       │   └── testing/      # Mock D1/KV/R2/Queue helpers + runEffect test util
 │       └── tsconfig.json
@@ -92,7 +91,7 @@ The entire application runs on **Cloudflare Workers** as four independently depl
 │   │   │   ├── models/       # D1 repositories (Effect.tryPromise wrappers)
 │   │   │   ├── services/     # Business logic layers
 │   │   │   └── lib/version.ts # Auto-generated version metadata
-│   │   ├── migrations/       # D1 SQL migrations (0001_init.sql … 0024_add_payment_charges.sql)
+│   │   ├── migrations/       # D1 SQL migrations (0001_init.sql … 0028_subscription_expiry_reminded.sql)
 │   │   └── wrangler.toml     # D1 dev tooling only (seed/db-check); deploys go through alchemy
 │   ├── cf-bot/
 │   │   ├── src/

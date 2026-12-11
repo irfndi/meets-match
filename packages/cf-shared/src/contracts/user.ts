@@ -20,6 +20,10 @@ export const Gender = Literals([
 ]);
 export type Gender = typeof Gender.Type;
 
+/** Daily DM-bypass allowance for premium_plus users (enforced server-side
+ *  in cf-api; cf-bot only displays the remaining count). */
+export const DM_BYPASS_DAILY_LIMIT = 100;
+
 // --- Nested Types ---
 
 export const Location = Struct({

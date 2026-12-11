@@ -7,6 +7,7 @@ import {
   User,
   MatchCandidate,
   haversineDistanceKm,
+  DM_BYPASS_DAILY_LIMIT,
 } from "@meetsmatch/cf-shared";
 import { Schema } from "effect";
 
@@ -264,7 +265,6 @@ async function fetchPotentialMatches(
 const MATCH_QUEUE_TTL = 600; // 10 minutes
 const LAST_ACTION_TTL = 3600; // 1 hour
 const ACTION_LOCK_TTL = 60; // 60 seconds — prevent double-processing (KV min TTL)
-const DM_BYPASS_LIMIT = 100;
 
 interface MatchQueue {
   matches: readonly MatchCandidate[];
@@ -1147,7 +1147,7 @@ async function handleSendDM(ctx: MyContext, env: Env, targetUserId: string) {
 
     let successText = t("dmSuccess", lang, { name }) + "\n\n" + chatLink;
     if (dmStatus.tier === "premium_plus" && bypassRemaining !== undefined) {
-      successText += `\n\n📊 DM bypass: ${bypassRemaining}/${DM_BYPASS_LIMIT} remaining today.`;
+      successText += `\n\n📊 DM bypass: ${bypassRemaining}/${DM_BYPASS_DAILY_LIMIT} remaining today.`;
     }
 
     await ctx.reply(successText, {

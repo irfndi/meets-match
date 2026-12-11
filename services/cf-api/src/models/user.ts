@@ -2,6 +2,10 @@ import { Effect, Schema } from "effect";
 import type { D1Database } from "@cloudflare/workers-types";
 import {
   User,
+  DM_BYPASS_DAILY_LIMIT,
+  NotFoundError,
+  DatabaseError,
+  ValidationError,
   type CreateUserRequest,
   type GetUserRequest,
   type UpdateUserRequest,
@@ -70,14 +74,6 @@ const MediaItemSchema = Schema.Union([
 ]);
 const MediaUrlsSchema = Schema.Array(MediaItemSchema);
 const UpdateMaskSchema = Schema.Array(Schema.String);
-
-import {
-  NotFoundError,
-  DatabaseError,
-  ValidationError,
-} from "@meetsmatch/cf-shared";
-
-export const DM_BYPASS_DAILY_LIMIT = 100;
 
 function startOfTodayIso(): string {
   const now = new Date();
