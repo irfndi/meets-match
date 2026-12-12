@@ -1,0 +1,55 @@
+# Bridge config for direct Wrangler deploy (prod) — see api.toml header.
+# Secrets (BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, API_SECRET, ADMIN_SECRET)
+# are preserved by wrangler deploy; do not declare them here.
+name = "meetsmatch-bot"
+main = "../../services/cf-bot/src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meetsmatch"
+database_id = "99d50fd1-a134-4bc6-8c2f-92cba3e437ea"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "6c29d12cd1724633b024159878625108"
+
+[[services]]
+binding = "API_SERVICE"
+service = "meetsmatch-api"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "meetsmatch-media"
+
+[[analytics_engine_datasets]]
+binding = "ERROR_ANALYTICS"
+dataset = "bot_errors"
+
+[[analytics_engine_datasets]]
+binding = "METRICS_ANALYTICS"
+dataset = "bot_metrics"
+
+tail_consumers = [{ service = "meetsmatch-tail" }]
+
+[vars]
+ENVIRONMENT = "production"
+
+[triggers]
+crons = ["0 */6 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true

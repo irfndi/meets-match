@@ -1,0 +1,64 @@
+# Bridge config for direct Wrangler deploy (prod) — see api.toml header.
+# Secrets (API_SECRET) are preserved by wrangler deploy; not declared here.
+name = "meetsmatch-worker"
+main = "../../services/cf-worker/src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meetsmatch"
+database_id = "99d50fd1-a134-4bc6-8c2f-92cba3e437ea"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "6c29d12cd1724633b024159878625108"
+
+[[queues.producers]]
+binding = "NOTIFICATION_QUEUE"
+queue = "notification-queue"
+
+[[queues.consumers]]
+queue = "notification-queue"
+max_batch_size = 10
+max_batch_timeout = 30
+max_retries = 3
+dead_letter_queue = "dlq"
+
+[[queues.consumers]]
+queue = "dlq"
+max_batch_size = 1
+max_retries = 0
+
+[[services]]
+binding = "API_SERVICE"
+service = "meetsmatch-api"
+
+[[services]]
+binding = "BOT_SERVICE"
+service = "meetsmatch-bot"
+
+[[analytics_engine_datasets]]
+binding = "METRICS_ANALYTICS"
+dataset = "bot_metrics"
+
+[vars]
+ENVIRONMENT = "production"
+
+[triggers]
+crons = ["0 8 * * *", "0 9 * * *", "0 10 * * *", "0 11 * * *", "0 12 * * *", "*/5 * * * *", "0 0 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true

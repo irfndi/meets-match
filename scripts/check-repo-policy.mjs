@@ -56,15 +56,22 @@ for (const f of tracked) {
   if (SECRET_PATH.test(f)) fail(`tracked secret/env file: ${f}`);
 }
 
-// 4. Bindings live in alchemy.run.ts; the only wrangler.toml is cf-api dev tooling.
-const wranglers = tracked.filter((f) => f.endsWith("wrangler.toml"));
-if (
-  wranglers.length !== 1 ||
-  wranglers[0] !== "services/cf-api/wrangler.toml"
-) {
-  fail(
-    `wrangler.toml allowlist violated: ${JSON.stringify(wranglers)} (expected only services/cf-api/wrangler.toml)`,
-  );
+// 4. Bindings live in alchemy.run.ts; wrangler.toml files are limited to the
+//    cf-api dev-tooling config and the deploy/wrangler bridge configs
+//    (temporary direct-deploy path while R2 is disabled on the account).
+const WRANGLER_ALLOWLIST = new Set([
+  "services/cf-api/wrangler.toml",
+  "deploy/wrangler/api.toml",
+  "deploy/wrangler/bot.toml",
+  "deploy/wrangler/worker.toml",
+  "deploy/wrangler/tail.toml",
+]);
+for (const f of tracked.filter((x) => x.endsWith("wrangler.toml"))) {
+  if (!WRANGLER_ALLOWLIST.has(f)) {
+    fail(
+      `wrangler.toml not allowlisted: ${f} (declare bindings in alchemy.run.ts)`,
+    );
+  }
 }
 
 // 5. Migrations: NNNN_name.sql, contiguous from 0001.

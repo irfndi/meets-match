@@ -17,3 +17,6 @@ Conventions enforced by tooling — obey the checkers: `.oxlintrc.json`
 unwrap via `runEffect` from cf-shared. Errors: ValidationError→400,
 NotFoundError→404, DatabaseError→500. Relative imports use `.js`.
 SQL via `.bind()` only. Conventional commit PR titles.
+R2 is disabled on the account: alchemy deploy fails at the R2 read —
+deploy prod via the `deploy-wrangler` workflow (`deploy/wrangler/*.toml`,
+keep in sync with `alchemy.run.ts`) until R2 is enabled.

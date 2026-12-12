@@ -1,0 +1,24 @@
+# Bridge config for direct Wrangler deploy (prod) — see api.toml header.
+name = "meetsmatch-tail"
+main = "../../services/cf-tail/src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[analytics_engine_datasets]]
+binding = "ANALYTICS"
+dataset = "bot_metrics"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true

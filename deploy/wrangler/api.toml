@@ -1,0 +1,45 @@
+# Bridge config for direct Wrangler deploy (prod) — used while R2 is not
+# enabled on the account (alchemy deploy fails planning at the R2 read).
+# Keep bindings in sync with alchemy.run.ts (source of truth).
+# Secrets (API_SECRET, ADMIN_SECRET) are NOT declared here: wrangler deploy
+# preserves existing Worker secrets. Deploy with --keep-vars.
+name = "meetsmatch-api"
+main = "../../services/cf-api/src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meetsmatch"
+database_id = "99d50fd1-a134-4bc6-8c2f-92cba3e437ea"
+migrations_dir = "../../services/cf-api/migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "6c29d12cd1724633b024159878625108"
+
+[[queues.producers]]
+binding = "NOTIFICATION_QUEUE"
+queue = "notification-queue"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "meetsmatch-media"
+
+[vars]
+ENVIRONMENT = "production"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
