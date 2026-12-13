@@ -14,8 +14,9 @@ import {
   promptPhoneVerification,
   clearOnboardingProgress,
 } from "../lib/conversations.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import { replyWithError } from "../lib/error-feedback.js";
+import { invalidateUserLang } from "./match.js";
 
 const log = createLogger("cf-bot");
 import {
@@ -160,6 +161,7 @@ export const languageCallback = async (
 
     // Store language preference
     const saved = await setUserLanguage(env, userId, selectedLang);
+    if (saved) invalidateUserLang(env, userId);
     if (!saved) {
       await ctx
         .answerCallbackQuery("❌ Failed to set language. Please try again.")

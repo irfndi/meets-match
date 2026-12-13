@@ -3,7 +3,7 @@ import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
 import { ensureUserExists } from "../lib/user-utils.js";
 import { ApiServiceClient } from "../services/api-client.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import { replyWithError } from "../lib/error-feedback.js";
 import type { User } from "@meetsmatch/cf-shared";
 import { t, type Language } from "../lib/i18n.js";

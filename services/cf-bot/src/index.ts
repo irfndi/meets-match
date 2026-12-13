@@ -1,4 +1,4 @@
-import { Bot, session } from "grammy";
+import { Bot } from "grammy";
 import { getVersionInfo } from "./lib/version.js";
 import type { MyContext } from "./types.js";
 import { startCommand, languageCallback } from "./handlers/start.js";
@@ -13,14 +13,19 @@ import {
   handleGiftPremiumPayment,
   fetchUserLang,
 } from "./handlers/match.js";
-import { Schema } from "effect";
+import {
+  isRecordValue,
+  isStringValue,
+  parseNotificationPayload,
+  type GuardInput,
+  type NotificationPayloadRecord,
+} from "@meetsmatch/cf-shared/guards";
 import { matchesCommand, matchesCallbacks } from "./handlers/matches.js";
 import {
   buildMediaKey,
   buildMediaPublicUrl,
-  NotificationPayload,
-  secretsEqual,
-} from "@meetsmatch/cf-shared";
+} from "@meetsmatch/cf-shared/media";
+import { secretsEqual } from "@meetsmatch/cf-shared/auth";
 import { adminCommand, adminCallback } from "./handlers/admin.js";
 import {
   settingsCommand,
@@ -88,26 +93,41 @@ export interface Env {
   ADMIN_CHAT_ID?: string;
 }
 
-const SessionStateSchema = Schema.Struct({
-  conversation: Schema.optional(Schema.String),
-  step: Schema.optional(Schema.Number),
-  data: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-});
+interface SendNotificationBody {
+  userId: string;
+  type: string;
+  notificationId?: string;
+  payload?: string | NotificationPayloadRecord;
+}
 
-const SendNotificationBodySchema = Schema.Struct({
-  userId: Schema.String,
-  type: Schema.String,
-  notificationId: Schema.optional(Schema.String),
-  payload: Schema.optional(
-    Schema.Union([
-      Schema.String,
-      Schema.Record(
-        Schema.String,
-        Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
-      ),
-    ]),
-  ),
-});
+/** Mirrors the former SendNotificationBodySchema decode (whole-body
+ *  failure on any malformed field; excess keys ignored). */
+function parseSendNotificationBody(
+  value: GuardInput,
+): SendNotificationBody | undefined {
+  if (!isRecordValue(value)) return undefined;
+  if (!isStringValue(value.userId) || !isStringValue(value.type)) {
+    return undefined;
+  }
+  const body: SendNotificationBody = {
+    userId: value.userId,
+    type: value.type,
+  };
+  if (value.notificationId !== undefined) {
+    if (!isStringValue(value.notificationId)) return undefined;
+    body.notificationId = value.notificationId;
+  }
+  if (value.payload !== undefined) {
+    if (isStringValue(value.payload)) {
+      body.payload = value.payload;
+    } else {
+      const parsed = parseNotificationPayload(value.payload);
+      if (parsed === undefined) return undefined;
+      body.payload = parsed;
+    }
+  }
+  return body;
+}
 
 // BR: bot.init() issues a getMe API call (~0.55 kB + 1 RTT) on every
 // webhook because a fresh Bot is created per request. The bot identity
@@ -131,7 +151,7 @@ async function initBotCached(
   }
 }
 
-function createBot(env: Env): Bot<MyContext> {
+function createBot(env: Env, executionCtx?: ExecutionContext): Bot<MyContext> {
   const bot = new Bot<MyContext>(env.BOT_TOKEN);
 
   bot.catch((err) => {
@@ -142,33 +162,17 @@ function createBot(env: Env): Bot<MyContext> {
     console.error("Bot error:", err);
   });
 
-  bot.use(
-    session({
-      initial: () => ({}),
-      storage: {
-        read: async (key) => {
-          const value = await env.KV.get(`session:${key}`);
-          if (!value) return {};
-          try {
-            const option = Schema.decodeUnknownOption(SessionStateSchema)(
-              JSON.parse(value),
-            );
-            return option._tag === "Some" ? option.value : {};
-          } catch {
-            return {};
-          }
-        },
-        write: async (key, value) => {
-          await env.KV.put(`session:${key}`, JSON.stringify(value));
-        },
-        delete: async (key) => {
-          await env.KV.delete(`session:${key}`);
-        },
-      },
-    }),
-  );
+  bot.use(activityTrackerMiddleware(env, executionCtx));
 
-  bot.use(activityTrackerMiddleware(env));
+  // Preload conversation state once per update; the mandatory-update
+  // gate and notification nag below read ctx.convState instead of each
+  // issuing their own KV read.
+  bot.use(async (ctx, next) => {
+    if (ctx.from) {
+      ctx.convState = await getConversationState(env.KV, String(ctx.from.id));
+    }
+    return next();
+  });
 
   // Mandatory profile update check — runs before commands and callbacks
   bot.use(async (ctx, next) => {
@@ -207,8 +211,7 @@ function createBot(env: Env): Bot<MyContext> {
     // Skip pre-checkout queries (payment flow must not be blocked)
     if (ctx.preCheckoutQuery) return next();
     // Skip if already in any conversation (let conversation handlers process input)
-    const state = await env.KV.get(`conversation:${ctx.from.id}`);
-    if (state) return next();
+    if (ctx.convState) return next();
     // Skip if user is sharing their contact (phone verification in progress)
     if (ctx.message?.contact) return next();
     const needsUpdate = await checkMandatoryUpdates(ctx, env);
@@ -220,12 +223,12 @@ function createBot(env: Env): Bot<MyContext> {
     if (!ctx.from) return next();
     const userId = String(ctx.from.id);
 
-    // Skip if in a conversation
-    const state = await getConversationState(env.KV, userId);
-    if (state) return next();
+    // Skip if in a conversation (preloaded above)
+    if (ctx.convState) return next();
 
     await next();
 
+    // Re-fetch fresh: a handler may have started a conversation in next()
     const stateAfter = await getConversationState(env.KV, userId);
     if (stateAfter) return;
 
@@ -273,14 +276,7 @@ function createBot(env: Env): Bot<MyContext> {
     }
 
     if ((hasMutual || hasLikes) && !deliveredToday) {
-      let lang: Language = "en";
-      try {
-        const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
-        const userRes = await client.getUser({ userId });
-        lang = (userRes.user?.language as Language) ?? "en";
-      } catch {
-        /* fallback */
-      }
+      const lang = await fetchUserLang(env, userId);
       const parts: string[] = [];
       if (hasMutual) parts.push(t("notificationsNewMutual", lang));
       if (hasLikes) parts.push(t("notificationsNewLikes", lang));
@@ -782,17 +778,9 @@ function createBot(env: Env): Bot<MyContext> {
 
   bot.on("message:text", async (ctx) => {
     // Resolve user language early so it's available in catch blocks too
-    let lang: Language = "en";
-    try {
-      const client = new ApiServiceClient(env.API_SERVICE, env.API_SECRET);
-      const userRes = await client.getUser({
-        userId: String(ctx.from?.id ?? ""),
-        fields: ["language"],
-      });
-      lang = (userRes.user?.language as Language) ?? "en";
-    } catch {
-      /* fallback to en */
-    }
+    const lang: Language = ctx.from
+      ? await fetchUserLang(env, String(ctx.from.id))
+      : "en";
 
     try {
       const text = ctx.message?.text;
@@ -977,7 +965,7 @@ export default {
   async fetch(
     request: Request,
     env: Env,
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
 
@@ -1037,7 +1025,7 @@ export default {
           const seen = await env.KV.get(`upd:${updateId}`).catch(() => null);
           if (seen) return new Response("OK", { status: 200 });
         }
-        const bot = createBot(env);
+        const bot = createBot(env, ctx);
         await initBotCached(bot, env.BOT_TOKEN);
         await bot.handleUpdate(update);
         if (updateId !== undefined) {
@@ -1086,10 +1074,8 @@ export default {
         }
       }
       try {
-        const bodyResult = Schema.decodeUnknownOption(
-          SendNotificationBodySchema,
-        )(await request.json());
-        if (bodyResult._tag !== "Some") {
+        const body = parseSendNotificationBody(await request.json());
+        if (body === undefined) {
           return new Response(
             JSON.stringify({
               error: "Invalid request: userId and type are required strings",
@@ -1100,19 +1086,13 @@ export default {
             },
           );
         }
-        const body = bodyResult.value;
         const userId = body.userId;
         const type = body.type;
-        let payload: Record<string, string | number | boolean> = {};
+        let payload: NotificationPayloadRecord = {};
         if (body.payload !== undefined) {
-          if (Schema.is(Schema.String)(body.payload)) {
-            const parsed = Schema.decodeUnknownOption(NotificationPayload)(
-              JSON.parse(body.payload),
-            );
-            payload = parsed._tag === "Some" ? parsed.value : {};
-          } else {
-            payload = body.payload;
-          }
+          payload = isStringValue(body.payload)
+            ? (parseNotificationPayload(JSON.parse(body.payload)) ?? {})
+            : body.payload;
         }
 
         // Dedupe by notification id (formal fixed variant: crash-after-
@@ -1132,17 +1112,15 @@ export default {
           }
         }
 
-        const bot = createBot(env);
+        const bot = createBot(env, ctx);
         let message: string;
         let keyboard: import("grammy").InlineKeyboard | undefined;
 
-        const otherUsernameOption = Schema.decodeUnknownOption(Schema.String)(
-          payload.otherUsername,
-        );
+        const otherUsername = payload.otherUsername;
         const otherUsernameSafe =
-          otherUsernameOption._tag === "Some" &&
-          /^[a-zA-Z0-9_]{5,32}$/.test(otherUsernameOption.value)
-            ? otherUsernameOption.value
+          isStringValue(otherUsername) &&
+          /^[a-zA-Z0-9_]{5,32}$/.test(otherUsername)
+            ? otherUsername
             : undefined;
 
         function escapeMd(text: string | number | boolean): string {

@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { D1Database } from "@cloudflare/workers-types";
-import { DatabaseError, NotFoundError } from "@meetsmatch/cf-shared";
+import { DatabaseError, NotFoundError } from "@meetsmatch/cf-shared/errors";
 
 export const ERROR_REPORT_STATUSES = [
   "pending",

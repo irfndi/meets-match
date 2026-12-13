@@ -1,7 +1,8 @@
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
 import { ApiServiceClient, ApiError } from "../services/api-client.js";
-import { createLogger, computeDefaultPreferences } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import { computeDefaultPreferences } from "@meetsmatch/cf-shared/preferences";
 import { track, userDims } from "./analytics.js";
 import type {
   DefaultPreferenceInput,
@@ -103,7 +104,7 @@ export function getMissingFieldsDisplay(missing: string[]): string {
 }
 
 // Re-export birthdate helpers from shared package for backwards compatibility
-export { computeAgeFromBirthDate } from "@meetsmatch/cf-shared";
+export { computeAgeFromBirthDate } from "@meetsmatch/cf-shared/preferences";
 
 // parseBirthDate is kept locally because it returns an iso field not present
 // in the shared computeAgeFromBirthDate helper.

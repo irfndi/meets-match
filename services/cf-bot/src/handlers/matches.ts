@@ -1,11 +1,8 @@
 import { InlineKeyboard } from "grammy";
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
-import {
-  createLogger,
-  type Match,
-  type MatchCandidate,
-} from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import type { Match, MatchCandidate } from "@meetsmatch/cf-shared";
 
 const log = createLogger("cf-bot");
 import {

@@ -7,3 +7,6 @@ allowBuilds:
   sharp: true
   workerd: true
 strictDepBuilds: false
+
+overrides:
+  vite: "8.4.2"

@@ -1,5 +1,10 @@
 import type { Preferences } from "./contracts/user.js";
 
+/** Daily DM-bypass allowance for premium_plus users (enforced server-side
+ *  in cf-api; cf-bot only displays the remaining count). Kept in this
+ *  Effect-free module so cf-bot can import it without pinning Schema. */
+export const DM_BYPASS_DAILY_LIMIT = 100;
+
 export interface DefaultPreferenceInput {
   age?: number;
   birthDate?: string;

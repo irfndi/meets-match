@@ -1,15 +1,7 @@
-import type { Context, SessionFlavor } from "grammy";
+import type { Context } from "grammy";
+import type { ConversationState } from "./lib/conversations.js";
 
-/** Per-conversation progress stored in the session data field. */
-export interface SessionDataPayload {
-  min?: number;
-  targetUserId?: string;
-}
-
-export interface SessionData {
-  conversation?: string;
-  step?: number;
-  data?: SessionDataPayload;
-}
-
-export type MyContext = Context & SessionFlavor<SessionData>;
+export type MyContext = Context & {
+  // Preloaded once per update by index.ts middleware; null = no active conversation.
+  convState?: ConversationState | null;
+};

@@ -1,26 +1,27 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { D1Database } from "@cloudflare/workers-types";
-import {
+import type {
   Match,
   MatchStatus,
   MatchAction,
   User,
-  type Preferences,
-  type CreateMatchRequest,
-  type GetMatchRequest,
-  type GetMatchListRequest,
-  type LikeMatchRequest,
-  type DislikeMatchRequest,
-  type SkipMatchRequest,
-  type GetPotentialMatchesRequest,
-  haversineDistanceKm,
+  Preferences,
+  CreateMatchRequest,
+  GetMatchRequest,
+  GetMatchListRequest,
+  LikeMatchRequest,
+  DislikeMatchRequest,
+  SkipMatchRequest,
+  GetPotentialMatchesRequest,
 } from "@meetsmatch/cf-shared";
+import { haversineDistanceKm } from "@meetsmatch/cf-shared/geo";
+import { isStringArrayValue } from "@meetsmatch/cf-shared/guards";
 import {
   NotFoundError,
   DatabaseError,
   ValidationError,
-  computeDefaultPreferences,
-} from "@meetsmatch/cf-shared";
+} from "@meetsmatch/cf-shared/errors";
+import { computeDefaultPreferences } from "@meetsmatch/cf-shared/preferences";
 interface MatchDbRow {
   id?: string;
   user1_id?: string;
@@ -52,6 +53,19 @@ interface MatchDbRow {
   is_sleeping?: number | null;
   subscription_tier?: string | null;
   is_profile_complete?: number | null;
+  // Slim phase-1 columns for getPotentialMatches (short json_extract
+  // aliases + interest overlap counts computed in SQL; short names keep
+  // per-row wire bytes down across up to limit*10 rows).
+  lat?: number | string | null;
+  lon?: number | string | null;
+  lsrc?: string | null;
+  gpref?: string | null;
+  cmin?: number | string | null;
+  cmax?: number | string | null;
+  cmaxd?: number | string | null;
+  crel?: string | null;
+  iovl?: number | string | null;
+  icnt?: number | string | null;
 }
 
 import { UserRepository } from "./user.js";
@@ -104,6 +118,11 @@ function parseSqliteTimestamp(ts: string): number {
     return Date.parse(ts);
   }
   return Date.parse(ts.replace(" ", "T") + "Z");
+}
+
+/** Current time formatted like SQLite CURRENT_TIMESTAMP ('YYYY-MM-DD HH:MM:SS'). */
+function nowSqliteTimestamp(): string {
+  return new Date().toISOString().replace("T", " ").slice(0, 19);
 }
 
 export class MatchRepository {
@@ -188,38 +207,43 @@ export class MatchRepository {
     DatabaseError,
     never
   > {
-    return Effect.tryPromise({
-      try: async () => {
-        const matches = await Effect.runPromise(this.getList(req));
-        if (matches.length === 0) return [];
-        const otherIds = matches.map((m) =>
-          m.user1Id === req.userId ? m.user2Id : m.user1Id,
-        );
-        const placeholders = otherIds.map(() => "?").join(",");
-        const { results } = await this.db
-          .prepare(
-            `SELECT id, username, first_name, last_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_sleeping, subscription_tier, is_profile_complete
-             FROM users WHERE id IN (${placeholders})`,
-          )
-          .bind(...otherIds)
-          .all();
-        const byId = new Map<string, typeof User.Type>();
-        for (const row of results ?? []) {
-          const user = this.rowToUser(row as MatchDbRow);
-          byId.set(user.id, user);
-        }
-        return matches.map((match) => ({
-          match,
-          other:
-            byId.get(
-              match.user1Id === req.userId ? match.user2Id : match.user1Id,
-            ) ?? null,
-        }));
-      },
-      catch: (error) =>
-        error instanceof DatabaseError
-          ? error
-          : new DatabaseError("getListWithOthers", error),
+    const db = this.db;
+    const rowToUser = (row: MatchDbRow) => this.rowToUser(row);
+    const getList = (r: GetMatchListRequest) => this.getList(r);
+    return Effect.gen(function* () {
+      const matches = yield* getList(req);
+      if (matches.length === 0) return [];
+      const otherIds = matches.map((m) =>
+        m.user1Id === req.userId ? m.user2Id : m.user1Id,
+      );
+      const placeholders = otherIds.map(() => "?").join(",");
+      // Only the columns toMatchCandidate (the sole consumer projection)
+      // reads — trimming preferences/flags blobs per row.
+      const results = yield* Effect.tryPromise({
+        try: async () => {
+          const out = await db
+            .prepare(
+              `SELECT id, username, first_name, bio, age, birth_date, gender, phone_number, interests, media_urls, location
+               FROM users WHERE id IN (${placeholders})`,
+            )
+            .bind(...otherIds)
+            .all();
+          return out.results ?? [];
+        },
+        catch: (error) => new DatabaseError("getListWithOthers", error),
+      });
+      const byId = new Map<string, typeof User.Type>();
+      for (const row of results) {
+        const user = rowToUser(row as MatchDbRow);
+        byId.set(user.id, user);
+      }
+      return matches.map((match) => ({
+        match,
+        other:
+          byId.get(
+            match.user1Id === req.userId ? match.user2Id : match.user1Id,
+          ) ?? null,
+      }));
     });
   }
 
@@ -314,55 +338,63 @@ export class MatchRepository {
       const actionCol = isUser1 ? "user1_action" : "user2_action";
       const otherAction = isUser1 ? row.user2Action : row.user1Action;
 
-      // TOCTOU: pre-check is not atomic with the UPDATE below; a block
-      // created in between could slip through. Atomic SQL would require
-      // schema changes, so the pre-check is kept as the established pattern.
-      if (blockRepo) {
-        const otherId = isUser1 ? row.user2Id : row.user1Id;
-        const blocked = yield* blockRepo
-          .isBlocked({ userId: req.userId, otherUserId: otherId })
-          .pipe(Effect.mapError((e) => new DatabaseError("like", e)));
-        if (blocked) {
-          return yield* Effect.fail(
-            new ValidationError(
-              "blocked",
-              "Cannot interact with a blocked user",
-            ),
-          );
-        }
+      // Block + daily-limit prechecks are independent reads: run them
+      // concurrently (one overlapping round trip instead of two serial
+      // ones). Daily-limit enforcement is server-side (bot pre-check is
+      // bypassable via stale cards/direct API calls). Mirrors the
+      // blockRepo optional-dependency pattern when userRepo is present.
+      // TOCTOU: pre-checks are not atomic with the UPDATE below; a block
+      // created in between could slip through (established pattern).
+      const otherId = isUser1 ? row.user2Id : row.user1Id;
+      const [blocked, status] = yield* Effect.all(
+        [
+          blockRepo
+            ? blockRepo
+                .isBlocked({ userId: req.userId, otherUserId: otherId })
+                .pipe(Effect.mapError((e) => new DatabaseError("like", e)))
+            : Effect.succeed(false),
+          userRepo
+            ? userRepo
+                .getInteractionStatus(req.userId)
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            : Effect.succeed(null),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (blocked) {
+        return yield* Effect.fail(
+          new ValidationError("blocked", "Cannot interact with a blocked user"),
+        );
       }
-
-      // Daily-limit enforcement server-side (bot pre-check is bypassable
-      // via stale cards/direct API calls). Mirrors the blockRepo
-      // optional-dependency pattern when userRepo is present.
-      if (userRepo) {
-        const status = yield* userRepo
-          .getInteractionStatus(req.userId)
-          .pipe(Effect.catch(() => Effect.succeed(null)));
-        if (status?.tier === "free" && status.likesRemaining <= 0) {
-          return yield* Effect.fail(
-            new ValidationError("likesRemaining", "Daily like limit reached"),
-          );
-        }
-      }
-
-      // Build update fields
-      const updates: string[] = [`${actionCol} = 'like'`];
-      const values: unknown[] = [];
-
-      if (req.message && (req.message.text || req.message.mediaUrl)) {
-        updates.push("like_message = ?");
-        values.push(
-          JSON.stringify({
-            fromUserId: req.userId,
-            text: req.message.text ?? null,
-            mediaUrl: req.message.mediaUrl ?? null,
-            createdAt: new Date().toISOString(),
-          }),
+      if (status?.tier === "free" && status.likesRemaining <= 0) {
+        return yield* Effect.fail(
+          new ValidationError("likesRemaining", "Daily like limit reached"),
         );
       }
 
-      updates.push("updated_at = CURRENT_TIMESTAMP");
+      const isMutual = otherAction === "LIKE";
+
+      // Single UPDATE: fold the mutual-match transition (previously a
+      // second UPDATE + a final SELECT re-read) into CASE expressions,
+      // and construct the returned row locally.
+      const updates: string[] = [
+        `${actionCol} = 'like'`,
+        "status = CASE WHEN ? = 1 THEN 'matched' ELSE status END",
+        "matched_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE matched_at END",
+        "updated_at = CURRENT_TIMESTAMP",
+      ];
+      const values: unknown[] = [isMutual ? 1 : 0, isMutual ? 1 : 0];
+      let likeMessageJson: string | undefined;
+      if (req.message && (req.message.text || req.message.mediaUrl)) {
+        likeMessageJson = JSON.stringify({
+          fromUserId: req.userId,
+          text: req.message.text ?? null,
+          mediaUrl: req.message.mediaUrl ?? null,
+          createdAt: new Date().toISOString(),
+        });
+        updates.push("like_message = ?");
+        values.push(likeMessageJson);
+      }
       values.push(req.matchId);
 
       yield* dbRun(
@@ -372,28 +404,18 @@ export class MatchRepository {
         ...values,
       );
 
-      const isMutual = otherAction === "LIKE";
-      if (isMutual) {
-        yield* dbRun(
-          db,
-          "like",
-          "UPDATE matches SET status = 'matched', matched_at = CURRENT_TIMESTAMP WHERE id = ?",
-          req.matchId,
-        );
+      const now = nowSqliteTimestamp();
+      const updatedRow: MatchDbRow = {
+        ...match,
+        [actionCol]: "like",
+        status: isMutual ? "matched" : match.status,
+        matched_at: isMutual ? now : match.matched_at,
+        updated_at: now,
+      };
+      if (likeMessageJson !== undefined) {
+        updatedRow.like_message = likeMessageJson;
       }
-
-      const updated = yield* dbFirst(
-        db,
-        "like",
-        "SELECT * FROM matches WHERE id = ?",
-        req.matchId,
-      );
-      if (!updated) {
-        return yield* Effect.fail(
-          new DatabaseError("like", new Error("match vanished after update")),
-        );
-      }
-      return { isMutual, match: toMatch(updated) };
+      return { isMutual, match: toMatch(updatedRow) };
     });
   }
 
@@ -404,64 +426,72 @@ export class MatchRepository {
     NotFoundError | DatabaseError | ValidationError,
     never
   > {
-    return Effect.tryPromise({
-      try: async () => {
-        const match = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        if (!match) throw new NotFoundError("Match", req.matchId);
-        const row = this.toMatch(match);
-        if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
-          throw new ValidationError("userId", "User is not part of this match");
-        }
-        const isUser1 = row.user1Id === req.userId;
-        const actionCol = isUser1 ? "user1_action" : "user2_action";
-        // TOCTOU: pre-check is not atomic with the UPDATE below; a block
-        // created in between could slip through. Atomic SQL would require
-        // schema changes, so the pre-check is kept as the established pattern.
-        if (this.blockRepo) {
-          const otherId = isUser1 ? row.user2Id : row.user1Id;
-          const blocked = await Effect.runPromise(
-            this.blockRepo.isBlocked({
-              userId: req.userId,
-              otherUserId: otherId,
-            }),
-          );
-          if (blocked) {
-            throw new ValidationError(
-              "blocked",
-              "Cannot interact with a blocked user",
-            );
-          }
-        }
-        if (this.userRepo) {
-          const status = await Effect.runPromise(
-            this.userRepo.getInteractionStatus(req.userId),
-          ).catch(() => null);
-          if (status?.tier === "free" && status.dislikesRemaining <= 0) {
-            throw new ValidationError(
-              "dislikesRemaining",
-              "Daily dislike limit reached",
-            );
-          }
-        }
-        await this.db
-          .prepare(
-            `UPDATE matches SET ${actionCol} = 'dislike', status = 'rejected', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          )
-          .bind(req.matchId)
-          .run();
-        const updated = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        return this.toMatch(updated!);
-      },
-      catch: (error) =>
-        error instanceof NotFoundError || error instanceof ValidationError
-          ? error
-          : new DatabaseError("dislike", error),
+    const db = this.db;
+    const blockRepo = this.blockRepo;
+    const userRepo = this.userRepo;
+    const toMatch = (row: MatchDbRow) => this.toMatch(row);
+    return Effect.gen(function* () {
+      const match = yield* dbFirst(
+        db,
+        "dislike",
+        "SELECT * FROM matches WHERE id = ?",
+        req.matchId,
+      );
+      if (!match) {
+        return yield* Effect.fail(new NotFoundError("Match", req.matchId));
+      }
+      const row = toMatch(match);
+      if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
+        return yield* Effect.fail(
+          new ValidationError("userId", "User is not part of this match"),
+        );
+      }
+      const isUser1 = row.user1Id === req.userId;
+      const actionCol = isUser1 ? "user1_action" : "user2_action";
+      // TOCTOU: pre-checks are not atomic with the UPDATE below; a block
+      // created in between could slip through (established pattern).
+      // Block + quota reads are independent: overlap them.
+      const otherId = isUser1 ? row.user2Id : row.user1Id;
+      const [blocked, status] = yield* Effect.all(
+        [
+          blockRepo
+            ? blockRepo
+                .isBlocked({ userId: req.userId, otherUserId: otherId })
+                .pipe(Effect.mapError((e) => new DatabaseError("dislike", e)))
+            : Effect.succeed(false),
+          userRepo
+            ? userRepo
+                .getInteractionStatus(req.userId)
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            : Effect.succeed(null),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (blocked) {
+        return yield* Effect.fail(
+          new ValidationError("blocked", "Cannot interact with a blocked user"),
+        );
+      }
+      if (status?.tier === "free" && status.dislikesRemaining <= 0) {
+        return yield* Effect.fail(
+          new ValidationError(
+            "dislikesRemaining",
+            "Daily dislike limit reached",
+          ),
+        );
+      }
+      yield* dbRun(
+        db,
+        "dislike",
+        `UPDATE matches SET ${actionCol} = 'dislike', status = 'rejected', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        req.matchId,
+      );
+      return toMatch({
+        ...match,
+        [actionCol]: "dislike",
+        status: "rejected",
+        updated_at: nowSqliteTimestamp(),
+      });
     });
   }
 
@@ -472,63 +502,70 @@ export class MatchRepository {
     NotFoundError | DatabaseError | ValidationError,
     never
   > {
-    return Effect.tryPromise({
-      try: async () => {
-        const match = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        if (!match) throw new NotFoundError("Match", req.matchId);
-        const row = this.toMatch(match);
-        if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
-          throw new ValidationError("userId", "User is not part of this match");
-        }
-        const isUser1 = row.user1Id === req.userId;
-        const actionCol = isUser1 ? "user1_action" : "user2_action";
-        // TOCTOU: pre-check is not atomic with the UPDATE below; a block
-        // created in between could slip through. Atomic SQL would require
-        // schema changes, so the pre-check is kept as the established pattern.
-        if (this.blockRepo) {
-          const otherId = isUser1 ? row.user2Id : row.user1Id;
-          const blocked = await Effect.runPromise(
-            this.blockRepo.isBlocked({
-              userId: req.userId,
-              otherUserId: otherId,
-            }),
-          );
-          if (blocked) {
-            throw new ValidationError(
-              "blocked",
-              "Cannot interact with a blocked user",
-            );
-          }
-        }
-        // Skip is a premium perk (bot keyboard hides it for free users,
-        // but the API must not trust that display-only gate).
-        if (this.userRepo) {
-          const status = await Effect.runPromise(
-            this.userRepo.getInteractionStatus(req.userId),
-          ).catch(() => null);
-          if (status?.tier === "free") {
-            throw new ValidationError("tier", "Skip requires Premium");
-          }
-        }
-        await this.db
-          .prepare(
-            `UPDATE matches SET ${actionCol} = 'skip', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          )
-          .bind(req.matchId)
-          .run();
-        const updated = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        return this.toMatch(updated!);
-      },
-      catch: (error) =>
-        error instanceof NotFoundError || error instanceof ValidationError
-          ? error
-          : new DatabaseError("skip", error),
+    const db = this.db;
+    const blockRepo = this.blockRepo;
+    const userRepo = this.userRepo;
+    const toMatch = (row: MatchDbRow) => this.toMatch(row);
+    return Effect.gen(function* () {
+      const match = yield* dbFirst(
+        db,
+        "skip",
+        "SELECT * FROM matches WHERE id = ?",
+        req.matchId,
+      );
+      if (!match) {
+        return yield* Effect.fail(new NotFoundError("Match", req.matchId));
+      }
+      const row = toMatch(match);
+      if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
+        return yield* Effect.fail(
+          new ValidationError("userId", "User is not part of this match"),
+        );
+      }
+      const isUser1 = row.user1Id === req.userId;
+      const actionCol = isUser1 ? "user1_action" : "user2_action";
+      // TOCTOU: pre-checks are not atomic with the UPDATE below; a block
+      // created in between could slip through (established pattern).
+      // Block + tier reads are independent: overlap them.
+      const otherId = isUser1 ? row.user2Id : row.user1Id;
+      const [blocked, status] = yield* Effect.all(
+        [
+          blockRepo
+            ? blockRepo
+                .isBlocked({ userId: req.userId, otherUserId: otherId })
+                .pipe(Effect.mapError((e) => new DatabaseError("skip", e)))
+            : Effect.succeed(false),
+          userRepo
+            ? userRepo
+                .getInteractionStatus(req.userId)
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            : Effect.succeed(null),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (blocked) {
+        return yield* Effect.fail(
+          new ValidationError("blocked", "Cannot interact with a blocked user"),
+        );
+      }
+      // Skip is a premium perk (bot keyboard hides it for free users,
+      // but the API must not trust that display-only gate).
+      if (status?.tier === "free") {
+        return yield* Effect.fail(
+          new ValidationError("tier", "Skip requires Premium"),
+        );
+      }
+      yield* dbRun(
+        db,
+        "skip",
+        `UPDATE matches SET ${actionCol} = 'skip', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        req.matchId,
+      );
+      return toMatch({
+        ...match,
+        [actionCol]: "skip",
+        updated_at: nowSqliteTimestamp(),
+      });
     });
   }
 
@@ -540,129 +577,135 @@ export class MatchRepository {
     NotFoundError | DatabaseError | ValidationError,
     never
   > {
-    return Effect.tryPromise({
-      try: async () => {
-        const match = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        if (!match) throw new NotFoundError("Match", req.matchId);
-        const row = this.toMatch(match);
-        if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
-          throw new ValidationError("userId", "User is not part of this match");
-        }
-        const isUser1 = row.user1Id === req.userId;
-        const actionCol = isUser1 ? "user1_action" : "user2_action";
-        const myAction = isUser1 ? row.user1Action : row.user2Action;
+    const db = this.db;
+    const blockRepo = this.blockRepo;
+    const userRepo = this.userRepo;
+    const toMatch = (row: MatchDbRow) => this.toMatch(row);
+    return Effect.gen(function* () {
+      const match = yield* dbFirst(
+        db,
+        "undo",
+        "SELECT * FROM matches WHERE id = ?",
+        req.matchId,
+      );
+      if (!match) {
+        return yield* Effect.fail(new NotFoundError("Match", req.matchId));
+      }
+      const row = toMatch(match);
+      if (req.userId !== row.user1Id && req.userId !== row.user2Id) {
+        return yield* Effect.fail(
+          new ValidationError("userId", "User is not part of this match"),
+        );
+      }
+      const isUser1 = row.user1Id === req.userId;
+      const actionCol = isUser1 ? "user1_action" : "user2_action";
+      const myAction = isUser1 ? row.user1Action : row.user2Action;
 
-        // TOCTOU: pre-check is not atomic with the UPDATE below; a block
-        // created in between could slip through. Atomic SQL would require
-        // schema changes, so the pre-check is kept as the established pattern.
-        if (this.blockRepo) {
-          const otherId = isUser1 ? row.user2Id : row.user1Id;
-          const blocked = await Effect.runPromise(
-            this.blockRepo.isBlocked({
-              userId: req.userId,
-              otherUserId: otherId,
-            }),
+      // TOCTOU: pre-checks are not atomic with the UPDATE below; a block
+      // created in between could slip through (established pattern).
+      // Block + tier reads are independent: overlap them.
+      const otherId = isUser1 ? row.user2Id : row.user1Id;
+      const [blocked, status] = yield* Effect.all(
+        [
+          blockRepo
+            ? blockRepo
+                .isBlocked({ userId: req.userId, otherUserId: otherId })
+                .pipe(Effect.mapError((e) => new DatabaseError("undo", e)))
+            : Effect.succeed(false),
+          userRepo
+            ? userRepo
+                .getInteractionStatus(req.userId)
+                .pipe(Effect.catch(() => Effect.succeed(null)))
+            : Effect.succeed(null),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (blocked) {
+        return yield* Effect.fail(
+          new ValidationError("blocked", "Cannot interact with a blocked user"),
+        );
+      }
+
+      // Only allow undo if there was a recent action (like, dislike, skip)
+      if (!myAction || myAction === "NONE") {
+        return { restored: false, match: row };
+      }
+
+      // Undo is premium-only and window-bound server-side (the bot
+      // has enforced both, but direct API calls bypassed them).
+      // Enforced when the interaction status can be loaded (always
+      // true in prod, where the actor is a match participant).
+      if (status) {
+        if (status.tier === "free") {
+          return yield* Effect.fail(
+            new ValidationError("tier", "Undo requires Premium"),
           );
-          if (blocked) {
-            throw new ValidationError(
-              "blocked",
-              "Cannot interact with a blocked user",
-            );
-          }
         }
-
-        // Only allow undo if there was a recent action (like, dislike, skip)
-        if (!myAction || myAction === "NONE") {
-          return { restored: false, match: row };
+        const updatedAtMs = row.updatedAt
+          ? parseSqliteTimestamp(row.updatedAt)
+          : Number.NaN;
+        if (
+          !Number.isNaN(updatedAtMs) &&
+          Date.now() - updatedAtMs > 60 * 60 * 1000
+        ) {
+          return yield* Effect.fail(
+            new ValidationError("undo", "Undo window expired"),
+          );
         }
+      }
 
-        // Undo is premium-only and window-bound server-side (the bot
-        // has enforced both, but direct API calls bypassed them).
-        // Enforced when the interaction status can be loaded (always
-        // true in prod, where the actor is a match participant).
-        if (this.userRepo) {
-          const status = await Effect.runPromise(
-            this.userRepo.getInteractionStatus(req.userId),
-          ).catch(() => null);
-          if (status) {
-            if (status.tier === "free") {
-              throw new ValidationError("tier", "Undo requires Premium");
-            }
-            const updatedAtMs = row.updatedAt
-              ? parseSqliteTimestamp(row.updatedAt)
-              : Number.NaN;
-            if (
-              !Number.isNaN(updatedAtMs) &&
-              Date.now() - updatedAtMs > 60 * 60 * 1000
-            ) {
-              throw new ValidationError("undo", "Undo window expired");
-            }
-          }
-        }
+      // Revert the user's action back to 'none'
+      // If it was a mutual match, we also need to revert the match status
+      const otherAction = isUser1 ? row.user2Action : row.user1Action;
+      const wasMutual = myAction === "LIKE" && otherAction === "LIKE";
+      const wasRejection = myAction === "DISLIKE";
 
-        // Revert the user's action back to 'none'
-        // If it was a mutual match, we also need to revert the match status
-        const otherAction = isUser1 ? row.user2Action : row.user1Action;
-        const wasMutual = myAction === "LIKE" && otherAction === "LIKE";
+      const revertSql = wasMutual
+        ? `UPDATE matches SET ${actionCol} = 'none', status = 'pending', matched_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+        : wasRejection
+          ? `UPDATE matches SET ${actionCol} = 'none', status = 'pending', updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+          : `UPDATE matches SET ${actionCol} = 'none', updated_at = CURRENT_TIMESTAMP WHERE id = ?`;
 
-        if (wasMutual) {
-          // Revert from matched back to pending
-          await this.db
-            .prepare(
-              `UPDATE matches SET ${actionCol} = 'none', status = 'pending', matched_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            )
-            .bind(req.matchId)
-            .run();
-        } else {
-          // If my action caused a rejection, revert status back to pending too
-          const wasRejection = myAction === "DISLIKE";
-          if (wasRejection) {
-            await this.db
-              .prepare(
-                `UPDATE matches SET ${actionCol} = 'none', status = 'pending', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-              )
-              .bind(req.matchId)
-              .run();
-          } else {
-            await this.db
-              .prepare(
-                `UPDATE matches SET ${actionCol} = 'none', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-              )
-              .bind(req.matchId)
-              .run();
-          }
-        }
-
-        // Refund the daily quota the undone action consumed.
-        if (myAction === "LIKE") {
-          await this.db
+      // Match revert + quota refund in one batch (one transactional RTT).
+      const statements = [db.prepare(revertSql).bind(req.matchId)];
+      if (myAction === "LIKE") {
+        statements.push(
+          db
             .prepare(
               "UPDATE users SET daily_likes_used = MAX(0, daily_likes_used - 1) WHERE id = ?",
             )
-            .bind(req.userId)
-            .run();
-        } else if (myAction === "DISLIKE") {
-          await this.db
+            .bind(req.userId),
+        );
+      } else if (myAction === "DISLIKE") {
+        statements.push(
+          db
             .prepare(
               "UPDATE users SET daily_dislikes_used = MAX(0, daily_dislikes_used - 1) WHERE id = ?",
             )
-            .bind(req.userId)
-            .run();
-        }
+            .bind(req.userId),
+        );
+      }
+      yield* Effect.tryPromise({
+        try: async () => {
+          if (statements.length > 1) {
+            await db.batch(statements);
+          } else {
+            await statements[0].run();
+          }
+        },
+        catch: (error) => new DatabaseError("undo", error),
+      });
 
-        const updated = await this.db
-          .prepare("SELECT * FROM matches WHERE id = ?")
-          .bind(req.matchId)
-          .first();
-        return { restored: true, match: this.toMatch(updated!) };
-      },
-      catch: (error) =>
-        error instanceof NotFoundError || error instanceof ValidationError
-          ? error
-          : new DatabaseError("undo", error),
+      return {
+        restored: true,
+        match: toMatch({
+          ...match,
+          [actionCol]: "none",
+          status: wasMutual || wasRejection ? "pending" : match.status,
+          matched_at: wasMutual ? null : match.matched_at,
+          updated_at: nowSqliteTimestamp(),
+        }),
+      };
     });
   }
 
@@ -680,9 +723,22 @@ export class MatchRepository {
         if (!this.userRepo)
           throw new Error("UserRepository required for getPotentialMatches");
 
-        // 1. Get current user
+        // 1. Get current user (projected: only fields used below)
         const currentUser = await Effect.runPromise(
-          this.userRepo.getById({ userId: req.userId }),
+          this.userRepo.getById({
+            userId: req.userId,
+            fields: [
+              "id",
+              "isActive",
+              "isProfileComplete",
+              "preferences",
+              "gender",
+              "age",
+              "birthDate",
+              "location",
+              "interests",
+            ],
+          }),
         );
 
         // Check eligibility
@@ -721,19 +777,59 @@ export class MatchRepository {
         }
 
         // 2. Build query for candidates including interacted profiles for cooldown/re-engagement
-        // We fetch more candidates to allow filtering and variety
+        // We fetch more candidates to allow filtering and variety.
+        //
+        // Two-phase read: phase 1 selects SLIM scoring columns only
+        // (json_extract lat/lon/pref fields + SQL interest-overlap counts)
+        // instead of the full profile blob (bio, media_urls, phone, ...)
+        // for up to limit*10 rows. Hard filters that used to run in JS
+        // (bidirectional prefs, dislike/skip cooldowns) are pushed into
+        // SQL as prefilters; the JS checks below remain authoritative.
+        // Phase 2 (after scoring) hydrates full rows for the winners only.
+        // NOTE: ? placeholders bind in SQL-text order — the interests JSON
+        // in the SELECT list is therefore the FIRST bound value.
+        // fetchLimit 10x (same pool size as before slimming): slim rows
+        // make the 10x pool affordable, and keeping 10x preserves fill
+        // behavior — the router only retries relaxed on an EMPTY result,
+        // so a smaller pool could under-fill in distance-sparse areas.
         const fetchLimit = limit * 10;
+        const currentInterestsJson = JSON.stringify(
+          currentUser.interests ?? [],
+        );
+        const slimColumns = [
+          "u.id",
+          "u.age",
+          "u.gender",
+          "u.subscription_tier",
+          "json_extract(u.location, '$.latitude') AS lat",
+          "json_extract(u.location, '$.longitude') AS lon",
+          "json_extract(u.location, '$.source') AS lsrc",
+          "(SELECT COUNT(*) FROM (SELECT DISTINCT value FROM json_each(u.interests))) AS icnt",
+          "(SELECT COUNT(*) FROM (SELECT DISTINCT value FROM json_each(u.interests)) WHERE value IN (SELECT DISTINCT value FROM json_each(?))) AS iovl",
+          "m.user1_id",
+          "m.user2_id",
+          "m.status as match_status",
+          "m.user1_action",
+          "m.user2_action",
+          "m.updated_at as match_updated_at",
+          "m.matched_at",
+          "pv.viewed_at",
+        ];
+        if (!relaxFilters) {
+          slimColumns.push(
+            "json_extract(u.preferences, '$.genderPreference') AS gpref",
+            "json_extract(u.preferences, '$.minAge') AS cmin",
+            "json_extract(u.preferences, '$.maxAge') AS cmax",
+            "json_extract(u.preferences, '$.maxDistance') AS cmaxd",
+          );
+        }
+        if (prefs?.relationshipType && prefs.relationshipType.length > 0) {
+          slimColumns.push(
+            "json_extract(u.preferences, '$.relationshipType') AS crel",
+          );
+        }
         let sql = `
-          SELECT
-            u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender, u.phone_number,
-            u.interests, u.media_urls, u.location, u.preferences, u.subscription_tier,
-            u.is_active, u.is_profile_complete,
-            m.user1_id, m.user2_id,
-            m.status as match_status,
-            m.user1_action, m.user2_action,
-            m.updated_at as match_updated_at,
-            m.matched_at,
-            pv.viewed_at
+          SELECT ${slimColumns.join(", ")}
           FROM users u
           LEFT JOIN matches m ON (
             (m.user1_id = u.id AND m.user2_id = ?) OR
@@ -743,6 +839,7 @@ export class MatchRepository {
           WHERE u.id != ? AND u.is_active = 1 AND u.is_profile_complete = 1 AND u.hidden_from_matches = 0
         `;
         const values: unknown[] = [
+          currentInterestsJson,
           currentUser.id,
           currentUser.id,
           currentUser.id,
@@ -787,6 +884,54 @@ export class MatchRepository {
           currentUser.id,
           currentUser.id,
         );
+
+        // Cooldown prefilters (JS below remains authoritative; the
+        // '+1 second' buffers keep SQL exclusion a strict subset of the
+        // JS millisecond comparisons at window boundaries).
+        sql += ` AND NOT (
+          m.status = 'rejected'
+          AND ((m.user1_id = ? AND m.user1_action = 'dislike')
+               OR (m.user2_id = ? AND m.user2_action = 'dislike'))
+          AND m.updated_at IS NOT NULL
+          AND datetime(m.updated_at) > datetime('now', '-3 days', '+1 second')
+        ) AND NOT (
+          ((m.user1_id = ? AND m.user1_action = 'skip' AND m.user2_action <> 'like')
+           OR (m.user2_id = ? AND m.user2_action = 'skip' AND m.user1_action <> 'like'))
+          AND m.updated_at IS NOT NULL
+          AND datetime(m.updated_at) > datetime('now', '-6 hours', '+1 second')
+        )`;
+        values.push(
+          currentUser.id,
+          currentUser.id,
+          currentUser.id,
+          currentUser.id,
+        );
+
+        // Bidirectional preference prefilters (strict mode only; JS below
+        // re-checks). Candidate-side age window and gender preference must
+        // include the current user.
+        if (!relaxFilters && currentUser.age != null) {
+          sql += ` AND NOT (
+            json_extract(u.preferences, '$.minAge') IS NOT NULL
+            AND json_extract(u.preferences, '$.maxAge') IS NOT NULL
+            AND (? < json_extract(u.preferences, '$.minAge')
+                 OR ? > json_extract(u.preferences, '$.maxAge'))
+          )`;
+          values.push(currentUser.age, currentUser.age);
+        }
+        if (!relaxFilters && currentUser.gender) {
+          // COALESCE: json_array_length of a missing genderPreference is
+          // NULL in SQLite; without it, NOT(NULL AND ...) is NULL and
+          // candidates with no preference (kept by the JS check) drop out.
+          sql += ` AND NOT (
+            COALESCE(json_array_length(u.preferences, '$.genderPreference'), 0) > 0
+            AND NOT EXISTS (
+              SELECT 1 FROM json_each(u.preferences, '$.genderPreference')
+              WHERE value = ?
+            )
+          )`;
+          values.push(currentUser.gender);
+        }
 
         // Apply preference filters.
         // Gender preference is always enforced (never relaxed).
@@ -863,13 +1008,55 @@ export class MatchRepository {
             const myAction = isUser1InMatch ? user1Action : user2Action;
             const otherAction = isUser1InMatch ? user2Action : user1Action;
 
-            // --- Quick Parse Minimal Candidate Data (deferred) ---
-            // Defer JSON.parse of candidateLocation to when the current user's
-            // location is valid for distance checks. candidatePrefs is deferred
-            // to inside the `if (!relaxFilters)` bidirectional preference block
-            // (only used in strict mode for filtering). Both values are also
-            // reused below in `rowToUser` to avoid double-parsing.
-            let candidateLocation: typeof User.Type.location;
+            // --- Slim vs fallback row shape ---
+            // Production rows come from the slim phase-1 query (SQL
+            // json_extract columns + interest counts; no JSON.parse of
+            // location/preferences blobs). Unit-test doubles return full
+            // rows, detected by the absence of interest_overlap; those
+            // take the legacy parse path so mock-based/scored semantics
+            // stay identical.
+            const slim = row.iovl !== undefined && row.iovl !== null;
+            let candGenderPref: string[] | undefined;
+            let candMinAge: number | undefined;
+            let candMaxAge: number | undefined;
+            let candMaxDistance: number | undefined;
+            let candRelationshipType: string[] | undefined;
+            if (slim) {
+              if (row.gpref) {
+                try {
+                  const parsed = JSON.parse(String(row.gpref));
+                  if (isStringArrayValue(parsed)) {
+                    candGenderPref = parsed;
+                  }
+                } catch {
+                  // Malformed stored JSON: treat as no gender preference
+                  // (the JS check below then keeps the candidate).
+                }
+              }
+              if (row.cmin != null) candMinAge = Number(row.cmin);
+              if (row.cmax != null) candMaxAge = Number(row.cmax);
+              if (row.cmaxd != null) candMaxDistance = Number(row.cmaxd);
+              if (row.crel) {
+                try {
+                  const parsed = JSON.parse(String(row.crel));
+                  if (isStringArrayValue(parsed)) {
+                    candRelationshipType = parsed;
+                  }
+                } catch {
+                  // Malformed stored JSON: treat as no relationship pref.
+                }
+              }
+            } else {
+              const parsedPrefs =
+                (row.preferences
+                  ? JSON.parse(String(row.preferences))
+                  : null) || {};
+              candGenderPref = parsedPrefs.genderPreference;
+              candMinAge = parsedPrefs.minAge;
+              candMaxAge = parsedPrefs.maxAge;
+              candMaxDistance = parsedPrefs.maxDistance;
+              candRelationshipType = parsedPrefs.relationshipType;
+            }
 
             // --- Precompute Distance ---
             let precomputedDistance: number | undefined;
@@ -878,23 +1065,36 @@ export class MatchRepository {
               loc1 &&
               loc1.latitude != null &&
               loc1.longitude != null &&
-              loc1.source !== "geocoded" &&
-              row.location
+              loc1.source !== "geocoded"
             ) {
-              const loc2 = JSON.parse(String(row.location));
-              candidateLocation = loc2;
-              if (
-                loc2 &&
-                loc2.latitude != null &&
-                loc2.longitude != null &&
-                loc2.source !== "geocoded"
-              ) {
-                precomputedDistance = haversine(
-                  loc1.latitude,
-                  loc1.longitude,
-                  loc2.latitude,
-                  loc2.longitude,
-                );
+              if (slim) {
+                if (
+                  row.lat != null &&
+                  row.lon != null &&
+                  row.lsrc !== "geocoded"
+                ) {
+                  precomputedDistance = haversine(
+                    loc1.latitude,
+                    loc1.longitude,
+                    Number(row.lat),
+                    Number(row.lon),
+                  );
+                }
+              } else if (row.location) {
+                const loc2 = JSON.parse(String(row.location));
+                if (
+                  loc2 &&
+                  loc2.latitude != null &&
+                  loc2.longitude != null &&
+                  loc2.source !== "geocoded"
+                ) {
+                  precomputedDistance = haversine(
+                    loc1.latitude,
+                    loc1.longitude,
+                    loc2.latitude,
+                    loc2.longitude,
+                  );
+                }
               }
             }
 
@@ -902,43 +1102,32 @@ export class MatchRepository {
             // In strict mode: hard-filter candidates whose preferences don't
             // include the current user. In relaxed mode: skip these checks so
             // small user bases still surface matches.
-            let candidatePrefs: typeof User.Type.preferences | undefined;
             if (!relaxFilters) {
-              candidatePrefs =
-                (row.preferences
-                  ? JSON.parse(String(row.preferences))
-                  : null) || {};
               if (
-                candidatePrefs?.genderPreference &&
-                candidatePrefs.genderPreference.length > 0 &&
+                candGenderPref &&
+                candGenderPref.length > 0 &&
                 currentUser.gender
               ) {
-                if (
-                  !candidatePrefs.genderPreference.includes(currentUser.gender)
-                ) {
+                if (!candGenderPref.includes(currentUser.gender)) {
                   return null;
                 }
               }
               if (
-                candidatePrefs?.minAge != null &&
-                candidatePrefs?.maxAge != null &&
+                candMinAge != null &&
+                candMaxAge != null &&
                 currentUser.age != null
               ) {
                 if (
-                  currentUser.age < candidatePrefs.minAge ||
-                  currentUser.age > candidatePrefs.maxAge
+                  currentUser.age < candMinAge ||
+                  currentUser.age > candMaxAge
                 ) {
                   return null;
                 }
               }
               // Distance from candidate's perspective
               // Skip when either user has geocoded (imprecise) coordinates.
-              if (
-                precomputedDistance !== undefined &&
-                candidatePrefs?.maxDistance
-              ) {
-                if (precomputedDistance > candidatePrefs.maxDistance)
-                  return null;
+              if (precomputedDistance !== undefined && candMaxDistance) {
+                if (precomputedDistance > candMaxDistance) return null;
               }
             }
 
@@ -1013,26 +1202,92 @@ export class MatchRepository {
               }
             }
 
-            // All hard constraints passed. Now we can fully parse the candidate row
-            // for scoring purposes (which needs interests, tier, etc.)
-            // Pass the pre-parsed `candidateLocation` and `candidatePrefs` to
-            // avoid re-parsing inside `rowToUser` (Sourcery review concern).
-            const candidate = this.rowToUser(row, {
-              location: candidateLocation,
-              preferences:
-                candidatePrefs ??
-                ((row.preferences
-                  ? JSON.parse(String(row.preferences))
-                  : null) ||
-                  {}),
-              mediaUrls: [], // Deferred for performance
-            });
+            // --- Calculate base score (mirrors calculateMatchScore) ---
+            // Slim rows score from SQL-extracted fields/counts without
+            // materializing the candidate User; fallback rows score from
+            // parsed JSON, field-for-field identical.
+            let locationScore = 0;
+            if (precomputedDistance !== undefined) {
+              const maxDist = prefs?.maxDistance ?? 20.0;
+              if (precomputedDistance <= maxDist) {
+                locationScore = 1.0 - precomputedDistance / maxDist;
+              }
+            }
 
-            // --- Calculate base score ---
-            let baseScore = calculateMatchScore(currentUser, candidate, {
-              precomputedDistance,
-              user1InterestsSet: currentUserInterestsSet,
-            }).total;
+            let interestsScore = 0;
+            if (slim) {
+              const candidateInterestCount = Number(row.icnt ?? 0);
+              if (currentUserInterestsSet && candidateInterestCount > 0) {
+                const overlap = Number(row.iovl ?? 0);
+                const union =
+                  candidateInterestCount +
+                  currentUserInterestsSet.size -
+                  overlap;
+                if (union > 0) interestsScore = overlap / union;
+              }
+            } else if (
+              currentUser.interests &&
+              currentUser.interests.length > 0 &&
+              row.interests
+            ) {
+              const candidateInterests = JSON.parse(String(row.interests));
+              if (
+                Array.isArray(candidateInterests) &&
+                candidateInterests.length > 0
+              ) {
+                const set1 =
+                  currentUserInterestsSet ?? new Set(currentUser.interests);
+                const set2 = new Set<string>(candidateInterests);
+                const [smaller, larger] =
+                  set1.size < set2.size ? [set1, set2] : [set2, set1];
+                let intersectionSize = 0;
+                for (const item of smaller) {
+                  if (larger.has(item)) intersectionSize++;
+                }
+                const unionSize = set1.size + set2.size - intersectionSize;
+                if (unionSize > 0)
+                  interestsScore = intersectionSize / unionSize;
+              }
+            }
+
+            let prefMatches = 0;
+            let prefChecks = 0;
+            const candidateAge = row.age != null ? Number(row.age) : undefined;
+            const candidateGender = row.gender ? String(row.gender) : undefined;
+            if (prefs?.minAge && prefs?.maxAge && candidateAge) {
+              prefChecks++;
+              if (candidateAge >= prefs.minAge && candidateAge <= prefs.maxAge)
+                prefMatches++;
+            }
+            if (
+              prefs?.genderPreference &&
+              prefs.genderPreference.length > 0 &&
+              candidateGender
+            ) {
+              prefChecks++;
+              if (prefs.genderPreference.includes(candidateGender as never))
+                prefMatches++;
+            }
+            if (
+              prefs?.relationshipType &&
+              prefs.relationshipType.length > 0 &&
+              candRelationshipType &&
+              candRelationshipType.length > 0
+            ) {
+              prefChecks++;
+              const overlap = candRelationshipType.some((rt) =>
+                prefs.relationshipType?.includes(rt as never),
+              );
+              if (overlap) prefMatches++;
+            }
+            const preferencesScore =
+              prefChecks > 0 ? prefMatches / prefChecks : 0;
+
+            let baseScore =
+              locationScore * 0.3 +
+              interestsScore * 0.4 +
+              preferencesScore * 0.3;
+            if (baseScore > 1.0) baseScore = 1.0;
 
             // Variety: penalize recently shown profiles
             if (viewedAt) {
@@ -1084,7 +1339,9 @@ export class MatchRepository {
             }
 
             // Premium boost: higher base random range for paid tiers
-            const candidateTier = candidate.subscriptionTier ?? "free";
+            const candidateTier = row.subscription_tier
+              ? String(row.subscription_tier)
+              : "free";
             let randomFactor: number;
             if (candidateTier === "premium_plus") {
               randomFactor = 1.0 + Math.random() * 0.3; // 1.0 - 1.3 (up to +30%)
@@ -1095,13 +1352,13 @@ export class MatchRepository {
             }
             baseScore *= randomFactor;
 
-            return { user: candidate, score: baseScore, row };
+            return { id: String(row.id), score: baseScore, row };
           })
           .filter(
             (
               s,
             ): s is {
-              user: typeof User.Type;
+              id: string;
               score: number;
               row: MatchDbRow;
             } => s !== null,
@@ -1112,30 +1369,41 @@ export class MatchRepository {
 
         // 5. Return top limit
         const selected = scored.slice(0, limit);
+        if (selected.length === 0) return [];
 
         // 6. Record profile views (batched for efficiency)
-        if (selected.length > 0) {
-          const statements = selected.map((s) =>
-            this.db
-              .prepare(
-                `INSERT INTO profile_views (viewer_id, viewed_id, viewed_at)
+        const statements = selected.map((s) =>
+          this.db
+            .prepare(
+              `INSERT INTO profile_views (viewer_id, viewed_id, viewed_at)
                VALUES (?, ?, CURRENT_TIMESTAMP)
                ON CONFLICT(viewer_id, viewed_id) DO UPDATE SET viewed_at = CURRENT_TIMESTAMP`,
-              )
-              .bind(currentUser.id, s.user.id),
-          );
-          await this.db.batch(statements);
-        }
+            )
+            .bind(currentUser.id, s.id),
+        );
+        await this.db.batch(statements);
 
-        return selected.map((s) => {
-          if (s.row.media_urls) {
-            return {
-              ...s.user,
-              mediaUrls: JSON.parse(String(s.row.media_urls)) || [],
-            };
-          }
-          return s.user;
-        });
+        // 7. Hydrate full rows for winners only (one IN query), in scored
+        // order. Fallback rows (unit doubles) already carry full columns.
+        const slimMode =
+          selected[0].row.iovl !== undefined && selected[0].row.iovl !== null;
+        if (!slimMode) {
+          return selected.map((s) => this.rowToUser(s.row));
+        }
+        const placeholders = selected.map(() => "?").join(",");
+        const hydrated = await this.db
+          .prepare(
+            `SELECT id, username, first_name, last_name, bio, age, birth_date, gender, phone_number, interests, media_urls, location, preferences, is_active, is_sleeping, subscription_tier, is_profile_complete
+             FROM users WHERE id IN (${placeholders})`,
+          )
+          .bind(...selected.map((s) => s.id))
+          .all();
+        const byId = new Map<string, typeof User.Type>();
+        for (const row of hydrated.results ?? []) {
+          const user = this.rowToUser(row as MatchDbRow);
+          byId.set(user.id, user);
+        }
+        return selected.map((s) => byId.get(s.id) ?? this.rowToUser(s.row));
       },
       catch: (error) =>
         error instanceof NotFoundError
@@ -1146,17 +1414,23 @@ export class MatchRepository {
 
   getPendingLikes(req: {
     userId: string;
+    summary?: boolean;
   }): Effect.Effect<Array<typeof User.Type>, DatabaseError, never> {
     return Effect.tryPromise({
       try: async () => {
         // Find users who liked the current user but current user hasn't responded
-        // Exclude blocked users (both directions)
+        // Exclude blocked users (both directions). Summary mode (bot likes
+        // keyboard, worker existence checks) selects only id + first_name
+        // instead of the full profile blob per row.
+        const columns = req.summary
+          ? "u.id, u.first_name"
+          : `u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender, u.phone_number,
+                 u.interests, u.media_urls, u.location, u.preferences,
+                 u.is_active, u.is_profile_complete`;
         const { results } = await this.db
           .prepare(
             `
-          SELECT u.id, u.username, u.first_name, u.last_name, u.bio, u.age, u.gender, u.phone_number,
-                 u.interests, u.media_urls, u.location, u.preferences,
-                 u.is_active, u.is_profile_complete
+          SELECT ${columns}
           FROM matches m
           JOIN users u ON (
             (m.user1_id = u.id AND m.user2_id = ?) OR

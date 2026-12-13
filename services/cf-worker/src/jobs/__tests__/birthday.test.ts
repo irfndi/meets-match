@@ -31,6 +31,15 @@ describe("runBirthdayJob", () => {
     const leapResults = overrides.leapResults ?? [];
     const apiOk = overrides.apiResponse?.ok ?? true;
 
+    const sendMock = vi.fn(async (_body: string) => {});
+    const sendBatchMock = vi.fn(
+      async (messages: Iterable<{ body: string }>) => {
+        for (const message of messages) {
+          await sendMock(message.body);
+        }
+      },
+    );
+
     return {
       DB: castForTest<import("@cloudflare/workers-types").D1Database>({
         prepare: vi.fn((sql: string) => {
@@ -47,6 +56,15 @@ describe("runBirthdayJob", () => {
             })),
           };
         }),
+        batch: vi.fn(
+          async (statements: Array<{ run: () => Promise<unknown> }>) => {
+            const results = [];
+            for (const statement of statements) {
+              results.push(await statement.run());
+            }
+            return results;
+          },
+        ),
       }),
       API_SERVICE: castForTest<import("@cloudflare/workers-types").Fetcher>({
         fetch: vi.fn(async () => ({
@@ -58,7 +76,8 @@ describe("runBirthdayJob", () => {
       }),
       KV: castForTest<import("@cloudflare/workers-types").KVNamespace>({}),
       NOTIFICATION_QUEUE: {
-        send: vi.fn(async () => {}),
+        send: sendMock,
+        sendBatch: sendBatchMock,
       } as Queue & object,
       BOT_SERVICE: castForTest<import("@cloudflare/workers-types").Fetcher>({
         fetch: vi.fn(async () => new Response()),

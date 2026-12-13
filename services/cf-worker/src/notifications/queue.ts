@@ -1,6 +1,10 @@
-import { Effect, Schema } from "effect";
+import * as Effect from "effect/Effect";
 import type { Queue, Fetcher } from "@cloudflare/workers-types";
-import { createLogger, NotificationPayload } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import {
+  isStringValue,
+  parseNotificationPayload,
+} from "@meetsmatch/cf-shared/guards";
 
 const log = createLogger("cf-worker.queue-consumer");
 
@@ -21,25 +25,73 @@ export class NotificationQueueProducer {
     return Effect.tryPromise({
       try: async () => {
         await this.queue.send(JSON.stringify(message));
-        try {
-          this.analytics?.writeDataPoint({
-            blobs: [
-              "notif_sent",
-              "unknown",
-              "unknown",
-              "unknown",
-              message.type,
-            ],
-            doubles: [1, Date.now(), 0],
-            indexes: [message.userId],
-          });
-        } catch {
-          // Analytics must never block delivery.
-        }
+        this.recordSent(message);
       },
       catch: (error) =>
         error instanceof Error ? error : new Error(String(error)),
     });
+  }
+
+  /**
+   * Enqueues many messages with one `queue.sendBatch` call when the Queue
+   * binding supports it. Without `sendBatch`, falls back to individual
+   * sends and returns only the messages actually enqueued; a failed
+   * `sendBatch` fails the whole batch (the caller compensates the chunk).
+   * Analytics are recorded per successfully enqueued message.
+   */
+  enqueueBatch(
+    messages: ReadonlyArray<NotificationMessage>,
+  ): Effect.Effect<NotificationMessage[], Error, never> {
+    const producer = this;
+    return Effect.gen(function* () {
+      if (messages.length === 0) return [];
+      const sendBatch = producer.queue.sendBatch;
+      if (sendBatch) {
+        yield* Effect.tryPromise({
+          try: async () => {
+            await sendBatch.call(
+              producer.queue,
+              messages.map((message) => ({
+                body: JSON.stringify(message),
+              })),
+            );
+            for (const message of messages) {
+              producer.recordSent(message);
+            }
+          },
+          catch: (error) =>
+            error instanceof Error ? error : new Error(String(error)),
+        });
+        return [...messages];
+      }
+      const sent: NotificationMessage[] = [];
+      for (const message of messages) {
+        const result = yield* producer.enqueue(message).pipe(Effect.result);
+        if (result._tag === "Success") {
+          sent.push(message);
+        } else {
+          log.error(
+            "enqueueBatch",
+            `Failed to enqueue ${message.notificationId}`,
+            { userId: message.userId },
+            result.failure,
+          );
+        }
+      }
+      return sent;
+    });
+  }
+
+  private recordSent(message: NotificationMessage): void {
+    try {
+      this.analytics?.writeDataPoint({
+        blobs: ["notif_sent", "unknown", "unknown", "unknown", message.type],
+        doubles: [1, Date.now(), 0],
+        indexes: [message.userId],
+      });
+    } catch {
+      // Analytics must never block delivery.
+    }
   }
 }
 
@@ -112,6 +164,26 @@ const retry = (message: Message): Effect.Effect<void, never, never> =>
     message.retry();
   });
 
+const INSERT_NOTIFICATION_SQL = `INSERT INTO notifications (id, user_id, type, channel, payload, status, priority, attempt_count, max_attempts, created_at)
+             VALUES (?, ?, ?, ?, ?, 'pending', 0, 0, 5, CURRENT_TIMESTAMP)`;
+
+const QUEUE_SEND_BATCH_SIZE = 100;
+
+function insertNotificationStatement(
+  db: D1Database,
+  message: NotificationMessage,
+): D1PreparedStatement {
+  return db
+    .prepare(INSERT_NOTIFICATION_SQL)
+    .bind(
+      message.notificationId,
+      message.userId,
+      message.type,
+      "TELEGRAM",
+      JSON.stringify(message.payload ?? {}),
+    );
+}
+
 export function persistAndEnqueue(
   db: D1Database,
   producer: NotificationQueueProducer,
@@ -119,20 +191,7 @@ export function persistAndEnqueue(
 ): Effect.Effect<void, Error, never> {
   return Effect.gen(function* () {
     yield* Effect.tryPromise({
-      try: () =>
-        db
-          .prepare(
-            `INSERT INTO notifications (id, user_id, type, channel, payload, status, priority, attempt_count, max_attempts, created_at)
-             VALUES (?, ?, ?, ?, ?, 'pending', 0, 0, 5, CURRENT_TIMESTAMP)`,
-          )
-          .bind(
-            message.notificationId,
-            message.userId,
-            message.type,
-            "TELEGRAM",
-            JSON.stringify(message.payload ?? {}),
-          )
-          .run(),
+      try: () => insertNotificationStatement(db, message).run(),
       catch: (error) => new Error(`persistNotification: ${String(error)}`),
     });
 
@@ -165,6 +224,118 @@ export function persistAndEnqueue(
       );
       return yield* Effect.fail(enqueueResult.failure);
     }
+  });
+}
+
+function deletePersistedNotifications(
+  db: D1Database,
+  messages: ReadonlyArray<NotificationMessage>,
+): Effect.Effect<void, never, never> {
+  if (messages.length === 0) return Effect.void;
+  return Effect.tryPromise({
+    try: async () => {
+      await db.batch(
+        messages.map((message) =>
+          db
+            .prepare("DELETE FROM notifications WHERE id = ?")
+            .bind(message.notificationId),
+        ),
+      );
+    },
+    catch: (error) =>
+      new Error(`rollbackPersistedNotifications: ${String(error)}`),
+  }).pipe(
+    Effect.tapError((err) =>
+      Effect.sync(() =>
+        log.error(
+          "persistAndEnqueueMany",
+          `Failed to rollback ${messages.length} orphaned notification(s)`,
+          { count: messages.length },
+          err,
+        ),
+      ),
+    ),
+    Effect.catch(() => Effect.void),
+  );
+}
+
+/**
+ * Batch form of `persistAndEnqueue`: inserts and enqueues chunk by chunk
+ * (at most 100 per chunk, aligned with the queue send-batch size). A chunk
+ * whose insert fails is skipped whole; a chunk whose enqueue fails is
+ * compensated by deleting its persisted rows (same compensation as
+ * `persistAndEnqueue`) and excluded from the result. Later chunks still
+ * run. Returns only the messages successfully persisted and enqueued.
+ * Never fails.
+ */
+export function persistAndEnqueueMany(
+  db: D1Database,
+  producer: NotificationQueueProducer,
+  messages: ReadonlyArray<NotificationMessage>,
+): Effect.Effect<NotificationMessage[], never, never> {
+  return Effect.gen(function* () {
+    if (messages.length === 0) return [];
+
+    const succeeded: NotificationMessage[] = [];
+    for (
+      let start = 0;
+      start < messages.length;
+      start += QUEUE_SEND_BATCH_SIZE
+    ) {
+      const chunk = messages.slice(start, start + QUEUE_SEND_BATCH_SIZE);
+
+      const insertResult = yield* Effect.tryPromise({
+        try: async () => {
+          await db.batch(
+            chunk.map((message) => insertNotificationStatement(db, message)),
+          );
+        },
+        catch: (error) => new Error(`persistNotifications: ${String(error)}`),
+      }).pipe(Effect.result);
+
+      if (insertResult._tag === "Failure") {
+        log.error(
+          "persistAndEnqueueMany",
+          "Failed to persist chunk; skipping it",
+          { count: chunk.length },
+          insertResult.failure,
+        );
+        continue;
+      }
+
+      const enqueueResult = yield* producer
+        .enqueueBatch(chunk)
+        .pipe(Effect.result);
+
+      if (enqueueResult._tag === "Failure") {
+        log.error(
+          "persistAndEnqueueMany",
+          `Failed to enqueue chunk of ${chunk.length}; deleting its persisted rows`,
+          { count: chunk.length },
+          enqueueResult.failure,
+        );
+        yield* deletePersistedNotifications(db, chunk);
+        continue;
+      }
+
+      succeeded.push(...enqueueResult.success);
+      const sentIds = new Set(
+        enqueueResult.success.map((message) => message.notificationId),
+      );
+      const unsent = chunk.filter(
+        (message) => !sentIds.has(message.notificationId),
+      );
+      if (unsent.length > 0) {
+        log.error(
+          "persistAndEnqueueMany",
+          `Failed to enqueue ${unsent.length} notification(s); deleting their persisted rows`,
+          { count: unsent.length },
+        );
+        yield* deletePersistedNotifications(db, unsent);
+      }
+    }
+
+    return succeeded;
   });
 }
 
@@ -266,27 +437,17 @@ export class NotificationQueueConsumer {
       }
       // In-flight legacy messages carry payload as a JSON string;
       // normalize to an object once so downstream sees one shape.
-      const payloadAsRecord = Schema.decodeUnknownOption(NotificationPayload)(
-        body.payload,
-      );
-      if (payloadAsRecord._tag === "Some") {
-        body = { ...body, payload: payloadAsRecord.value };
-      } else {
-        const payloadAsString = Schema.decodeUnknownOption(Schema.String)(
-          body.payload,
-        );
-        if (payloadAsString._tag === "Some") {
-          try {
-            const parsed = Schema.decodeUnknownOption(NotificationPayload)(
-              JSON.parse(payloadAsString.value),
-            );
-            body = {
-              ...body,
-              payload: parsed._tag === "Some" ? parsed.value : {},
-            };
-          } catch {
-            body = { ...body, payload: {} };
-          }
+      const payloadAsRecord = parseNotificationPayload(body.payload);
+      if (payloadAsRecord !== undefined) {
+        body = { ...body, payload: payloadAsRecord };
+      } else if (isStringValue(body.payload)) {
+        try {
+          body = {
+            ...body,
+            payload: parseNotificationPayload(JSON.parse(body.payload)) ?? {},
+          };
+        } catch {
+          body = { ...body, payload: {} };
         }
       }
       const notificationId = String(body.notificationId);

@@ -4,9 +4,12 @@
    sweeper. FairSpec adds weak fairness on Next + Sweeper and PROPERTY
    EventuallyTerminal. All safety invariants of the original spec hold here.
    Model of services/cf-worker/src/notifications/queue.ts
-   producer: persistAndEnqueue (INSERT 'pending' -> queue.send, DELETE compensates send failure)
+   producer: persistAndEnqueue (INSERT 'pending' -> queue.send, DELETE compensates send failure),
+             persistAndEnqueueMany (per-100-chunk batch INSERT -> chunked sendBatch,
+             DELETE compensates failed chunks; crash after insert leaves 'pending'
+             rows for the sweeper — modeled by Persist/Enqueue/ProducerCrash/Sweeper)
    consumer: NotificationQueueConsumer.processOne -> deliverOrMarkFailed
-             atomic claim UPDATE ... SET status='processing' WHERE status IN ('pending','failed')
+             atomic claim UPDATE ... SET status='processing' WHERE status IN ('pending','failed') OR stale 'processing' (lease reclaim >2min)
              bot fetch -> mark 'delivered' -> ack ; claim-changes=0 -> ack (skip duplicate)
    Queue is at-least-once: unacked messages are redelivered, copies may duplicate. *)
 EXTENDS Naturals, FiniteSets
@@ -38,7 +41,7 @@ ProducerCrash == status = "pending" /\ queue = 0 /\ producerAlive
                  /\ producerAlive' = FALSE
                  /\ UNCHANGED <<status, queue, holder, phase, sent, botSeen>>
 
-(* ---- consumer: atomic claim (queue.ts:242-256) ---- *)
+(* ---- consumer: atomic claim (queue.ts deliverOrMarkFailed) ---- *)
 Claim(c) == c \in Consumers /\ queue > 0 /\ phase = "idle"
             /\ status \in {"pending", "failed"}
             /\ status' = "processing" /\ holder' = c /\ phase' = "claimed"
@@ -116,7 +119,7 @@ Spec == Init /\ [][Next]_vars
 
 (* ---- invariants: the rules the code promises ---- *)
 
-(* The atomic claim at queue.ts:244 must mean the user is never sent the same
+(* The atomic claim in queue.ts deliverOrMarkFailed must mean the user is never sent the same
    notification twice. *)
 NoDoubleSend == sent <= 1
 

@@ -1,7 +1,7 @@
 import type { MyContext } from "../types.js";
 import { getMainMenuKeyboard } from "../lib/main-menu.js";
 import { getVersionInfo } from "../lib/version.js";
-import { formatDuration } from "@meetsmatch/cf-shared";
+import { formatDuration } from "@meetsmatch/cf-shared/version";
 import { t, type Language } from "../lib/i18n.js";
 import { replyWithError } from "../lib/error-feedback.js";
 import type { Env } from "../index.js";

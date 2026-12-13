@@ -8,7 +8,7 @@ import {
   computeAgeFromBirthDate,
 } from "../lib/user-utils.js";
 import { mdv2, t, type Language } from "../lib/i18n.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import { replyWithError } from "../lib/error-feedback.js";
 import {
   replyWithPhotoCached,

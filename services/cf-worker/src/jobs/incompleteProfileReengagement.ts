@@ -1,9 +1,11 @@
-import { Effect, pipe } from "effect";
+import * as Effect from "effect/Effect";
 import type { Env } from "../index.js";
-import { createLogger, runEffect } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import { runEffect } from "@meetsmatch/cf-shared/run-effect";
 import {
   NotificationQueueProducer,
-  persistAndEnqueue,
+  persistAndEnqueueMany,
+  type NotificationMessage,
 } from "../notifications/queue.js";
 
 const log = createLogger("cf-worker.incompleteProfileReengagement");
@@ -39,6 +41,12 @@ interface IncompletePayload {
   action: "complete_profile";
   language: string;
   stage: number;
+}
+
+interface IncompletePlan {
+  userId: string;
+  stage: IncompleteStage;
+  notification: NotificationMessage;
 }
 
 const STAGES: ReadonlyArray<IncompleteStage> = [
@@ -132,8 +140,8 @@ export async function runIncompleteProfileReengagementJob(
   const upperCutoff = new Date(now);
   upperCutoff.setDate(upperCutoff.getDate() - longestMax);
 
-  const effect = pipe(
-    Effect.tryPromise({
+  const effect = Effect.gen(function* () {
+    const candidates = yield* Effect.tryPromise({
       try: async () => {
         const { results } = await env.DB.prepare(
           `SELECT id, first_name, language, created_at,
@@ -156,24 +164,81 @@ export async function runIncompleteProfileReengagementJob(
         return results ?? [];
       },
       catch: (error) => new Error(`fetchCandidates: ${String(error)}`),
-    }),
-    Effect.flatMap((candidates) =>
-      Effect.sync(() => {
-        log.info(
-          "incompleteProfileReengagement",
-          `Found ${candidates.length} candidates`,
+    });
+    log.info(
+      "incompleteProfileReengagement",
+      `Found ${candidates.length} candidates`,
+    );
+    if (candidates.length === 0) return;
+
+    const planned = yield* Effect.forEach(
+      candidates,
+      (user) => Effect.sync(() => planIncompleteCandidate(user, now)),
+      { concurrency: 5 },
+    );
+    const plans = planned.filter(
+      (plan): plan is IncompletePlan => plan !== null,
+    );
+    if (plans.length === 0) return;
+
+    const producer = new NotificationQueueProducer(
+      env.NOTIFICATION_QUEUE,
+      env.METRICS_ANALYTICS,
+    );
+    const succeeded = yield* persistAndEnqueueMany(
+      env.DB,
+      producer,
+      plans.map((plan) => plan.notification),
+    );
+    const succeededIds = new Set(
+      succeeded.map((message) => message.notificationId),
+    );
+    const succeededPlans = plans.filter((plan) =>
+      succeededIds.has(plan.notification.notificationId),
+    );
+    if (succeededPlans.length === 0) {
+      log.error(
+        "incompleteProfileReengagement",
+        `Failed to enqueue any of ${plans.length} notifications`,
+      );
+      return;
+    }
+
+    const nowIso = now.toISOString();
+    yield* Effect.tryPromise({
+      try: async () => {
+        await env.DB.batch(
+          succeededPlans.map((plan) =>
+            env.DB.prepare(
+              `UPDATE users
+               SET last_reengagement_stage = ?,
+                   last_reengagement_at = ?,
+                   last_reminded_at = ?
+               WHERE id = ?`,
+            ).bind(plan.stage.stage, nowIso, nowIso, plan.userId),
+          ),
         );
-        return candidates;
-      }),
-    ),
-    Effect.flatMap((candidates) =>
-      Effect.forEach(
-        candidates,
-        (user) => processIncompleteCandidate(env, user, now),
-        { concurrency: 5, discard: true },
+      },
+      catch: (error) => new Error(`updateLastReminded: ${String(error)}`),
+    }).pipe(
+      Effect.tapError((err) =>
+        Effect.sync(() =>
+          log.error(
+            "incompleteProfileReengagement",
+            "Failed to update stage progress",
+            { count: succeededPlans.length },
+            err,
+          ),
+        ),
       ),
-    ),
-  );
+      Effect.catch(() => Effect.void),
+    );
+
+    log.info(
+      "incompleteProfileReengagement",
+      `Enqueued ${succeededPlans.length} of ${plans.length} notifications`,
+    );
+  });
 
   try {
     await runEffect(effect);
@@ -189,129 +254,78 @@ export async function runIncompleteProfileReengagementJob(
   log.info("incompleteProfileReengagement", "Job complete");
 }
 
-function processIncompleteCandidate(
-  env: Env,
+function planIncompleteCandidate(
   user: IncompleteUser,
   now: Date,
-): Effect.Effect<void, never, never> {
-  return Effect.gen(function* () {
-    const id = String(user.id);
-    const firstName = user.first_name ? String(user.first_name) : null;
-    const lang = String(user.language || "en") as "en" | "id";
-    const createdRaw = user.created_at ? String(user.created_at) : null;
-    const lastStage = user.last_reengagement_stage
-      ? Number(user.last_reengagement_stage)
-      : 0;
-    const lastAt = user.last_reengagement_at
-      ? String(user.last_reengagement_at)
-      : null;
+): IncompletePlan | null {
+  const id = String(user.id);
+  const firstName = user.first_name ? String(user.first_name) : null;
+  const lang = String(user.language || "en") as "en" | "id";
+  const createdRaw = user.created_at ? String(user.created_at) : null;
+  const lastStage = user.last_reengagement_stage
+    ? Number(user.last_reengagement_stage)
+    : 0;
+  const lastAt = user.last_reengagement_at
+    ? String(user.last_reengagement_at)
+    : null;
 
-    if (!createdRaw) {
+  if (!createdRaw) {
+    log.warn(
+      "incompleteProfileReengagement",
+      "skipping user with no created_at",
+      { id },
+    );
+    return null;
+  }
+
+  const accountAge = daysSince(createdRaw, now);
+  const stage = stageFor(accountAge);
+  if (!stage) return null;
+
+  // Cooldown: skip if same stage fired within its cooldown window
+  if (lastStage === stage.stage && lastAt) {
+    const lastAtTime = Date.parse(lastAt);
+    if (Number.isNaN(lastAtTime)) {
       log.warn(
         "incompleteProfileReengagement",
-        "skipping user with no created_at",
+        "skipping user with malformed last_reengagement_at",
         { id },
       );
-      return;
+      return null;
     }
-
-    const accountAge = daysSince(createdRaw, now);
-    const stage = stageFor(accountAge);
-    if (!stage) return;
-
-    // Cooldown: skip if same stage fired within its cooldown window
-    if (lastStage === stage.stage && lastAt) {
-      const lastAtTime = Date.parse(lastAt);
-      if (Number.isNaN(lastAtTime)) {
-        log.warn(
-          "incompleteProfileReengagement",
-          "skipping user with malformed last_reengagement_at",
-          { id },
-        );
-        return;
-      }
-      const sinceMs = now.getTime() - lastAtTime;
-      const cooldownMs = stage.cooldownDays * MS_PER_DAY;
-      if (sinceMs < cooldownMs) {
-        return;
-      }
+    const sinceMs = now.getTime() - lastAtTime;
+    const cooldownMs = stage.cooldownDays * MS_PER_DAY;
+    if (sinceMs < cooldownMs) {
+      return null;
     }
+  }
 
-    const displayName = firstName
-      ? firstName
-      : lang === "id"
-        ? "Kamu"
-        : "There";
+  const displayName = firstName ? firstName : lang === "id" ? "Kamu" : "There";
 
-    const variant = pickVariant(
-      stage.stage === 1
-        ? GENTLE_VARIANTS
-        : stage.stage === 2
-          ? URGENT_VARIANTS
-          : LAST_CHANCE_VARIANTS,
-    );
-    const message = variant(displayName);
+  const variant = pickVariant(
+    stage.stage === 1
+      ? GENTLE_VARIANTS
+      : stage.stage === 2
+        ? URGENT_VARIANTS
+        : LAST_CHANCE_VARIANTS,
+  );
+  const message = variant(displayName);
 
-    const producer = new NotificationQueueProducer(
-      env.NOTIFICATION_QUEUE,
-      env.METRICS_ANALYTICS,
-    );
-    const notificationId = crypto.randomUUID();
-    const payload = {
-      message,
-      action: "complete_profile",
-      language: lang,
-      stage: stage.stage,
-    } satisfies IncompletePayload;
+  const payload = {
+    message,
+    action: "complete_profile",
+    language: lang,
+    stage: stage.stage,
+  } satisfies IncompletePayload;
 
-    const enqueueResult = yield* persistAndEnqueue(env.DB, producer, {
-      notificationId,
+  return {
+    userId: id,
+    stage,
+    notification: {
+      notificationId: crypto.randomUUID(),
       userId: id,
       type: stage.type,
       payload,
-    }).pipe(Effect.result);
-
-    if (enqueueResult._tag === "Failure") {
-      log.error(
-        "incompleteProfileReengagement",
-        `Failed to enqueue`,
-        { id },
-        enqueueResult.failure,
-      );
-      return;
-    }
-
-    // Persist stage progress only after successful enqueue.
-    yield* Effect.tryPromise({
-      try: async () => {
-        await env.DB.prepare(
-          `UPDATE users
-           SET last_reengagement_stage = ?,
-               last_reengagement_at = ?,
-               last_reminded_at = ?
-           WHERE id = ?`,
-        )
-          .bind(stage.stage, now.toISOString(), now.toISOString(), id)
-          .run();
-      },
-      catch: (error) => new Error(`updateLastReminded: ${String(error)}`),
-    }).pipe(
-      Effect.tapError((err) =>
-        Effect.sync(() =>
-          log.error(
-            "incompleteProfileReengagement",
-            "Failed to update stage progress",
-            { id, stage: stage.stage },
-            err,
-          ),
-        ),
-      ),
-      Effect.catch(() => Effect.void),
-    );
-
-    log.info(
-      "incompleteProfileReengagement",
-      `Sent ${stage.type} to ${id} (age=${accountAge}d)`,
-    );
-  });
+    },
+  };
 }

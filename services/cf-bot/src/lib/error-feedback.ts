@@ -11,7 +11,7 @@ import {
 import { getMainMenuKeyboard } from "./main-menu.js";
 import { t, type Language } from "./i18n.js";
 import { getVersionInfo } from "./version.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import {
   classifySeverity,
   buildErrorSource,
@@ -126,13 +126,13 @@ async function buildErrorReportPayload(
   // Stack trace
   const errorStack = cause instanceof Error ? cause.stack : String(cause);
 
-  // KV session snapshot
+  // KV conversation snapshot (the grammy session middleware was removed;
+  // conversation state is the live KV state for this user)
   let kvSession: string | undefined;
   try {
-    const sessionKey = `session:${userId}`;
-    const sessionRaw = await env.KV.get(sessionKey);
-    if (sessionRaw) {
-      kvSession = sessionRaw;
+    const conversationRaw = await env.KV.get(`conversation:${userId}`);
+    if (conversationRaw) {
+      kvSession = conversationRaw;
     }
   } catch {
     /* ignore */
