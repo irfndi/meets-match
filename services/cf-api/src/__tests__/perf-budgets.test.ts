@@ -15,6 +15,19 @@ const migrationsDir = join(
   "../../migrations",
 );
 
+// Reset timestamps must equal the app's local-midnight ISO string:
+// getInteractionStatus string-compares reset_at < todayISO, and a
+// UTC date('now') seed ('YYYY-MM-DD') is a string prefix of today's
+// ISO in UTC runners, spuriously firing the lazy reset UPDATE.
+const todayStartIso = (() => {
+  const now = new Date();
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).toISOString();
+})();
+
 interface TestCastInput {}
 function castForTest<T>(value: TestCastInput): T {
   return value as T;
@@ -91,12 +104,12 @@ function seedUsers(raw: SqliteD1["raw"], count: number): void {
     const female = i % 2 === 0;
     raw.exec(
       `INSERT INTO users (id, first_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_profile_complete, language, daily_likes_reset_at, daily_dislikes_reset_at)
-       VALUES ('u${i}', 'User${i}', '${"bio text ".repeat(10)}', 25, '2000-01-01', '${female ? "female" : "male"}', '${interests}', '${media}', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', '${prefsFor(female)}', 1, 1, 'en', date('now'), date('now'));`,
+       VALUES ('u${i}', 'User${i}', '${"bio text ".repeat(10)}', 25, '2000-01-01', '${female ? "female" : "male"}', '${interests}', '${media}', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', '${prefsFor(female)}', 1, 1, 'en', '${todayStartIso}', '${todayStartIso}');`,
     );
   }
   raw.exec(
     `INSERT INTO users (id, first_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_profile_complete, language, daily_likes_reset_at, daily_dislikes_reset_at)
-     VALUES ('target', 'Target', '${"bio text ".repeat(10)}', 28, '1998-01-01', 'female', '${interests}', '${media}', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', '${prefsFor(true)}', 1, 1, 'id', date('now'), date('now'));`,
+     VALUES ('target', 'Target', '${"bio text ".repeat(10)}', 28, '1998-01-01', 'female', '${interests}', '${media}', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', '${prefsFor(true)}', 1, 1, 'id', '${todayStartIso}', '${todayStartIso}');`,
   );
   raw.exec("COMMIT");
 }
@@ -185,7 +198,7 @@ describe("perf budgets (hot paths)", () => {
     const insertCandidate = (id: string, preferencesSql: string) => {
       sqlite.raw.exec(
         `INSERT INTO users (id, first_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_profile_complete, language, daily_likes_reset_at, daily_dislikes_reset_at)
-         VALUES ('${id}', 'Cand', 'bio text bio text', 25, '2000-01-01', 'male', '["music","travel","food"]', '[{"url":"https://x/a.jpg","type":"image","uploadedAt":"2026-01-01"}]', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', ${preferencesSql}, 1, 1, 'en', date('now'), date('now'));`,
+         VALUES ('${id}', 'Cand', 'bio text bio text', 25, '2000-01-01', 'male', '["music","travel","food"]', '[{"url":"https://x/a.jpg","type":"image","uploadedAt":"2026-01-01"}]', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', ${preferencesSql}, 1, 1, 'en', '${todayStartIso}', '${todayStartIso}');`,
       );
     };
     insertCandidate("nopref-empty", `'{}'`);
