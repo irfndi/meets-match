@@ -173,4 +173,41 @@ describe("perf budgets (hot paths)", () => {
     expect(counters.batches).toBe(1);
     expect(counters.statements).toBe(1);
   });
+
+  // Bug caught: candidates whose stored preferences have no
+  // genderPreference made json_array_length(...) in the SQL prefilter
+  // return NULL; NOT(NULL AND ...) is NULL, so the WHERE clause dropped
+  // them even though the JS bidirectional check keeps them. The seed
+  // above gives every user a genderPreference, which hid this.
+  it("getPotentialMatches keeps candidates without a genderPreference", async () => {
+    const { matchRepo } = await setup();
+    seedUsers(sqlite.raw, 4);
+    const insertCandidate = (id: string, preferencesSql: string) => {
+      sqlite.raw.exec(
+        `INSERT INTO users (id, first_name, bio, age, birth_date, gender, interests, media_urls, location, preferences, is_active, is_profile_complete, language, daily_likes_reset_at, daily_dislikes_reset_at)
+         VALUES ('${id}', 'Cand', 'bio text bio text', 25, '2000-01-01', 'male', '["music","travel","food"]', '[{"url":"https://x/a.jpg","type":"image","uploadedAt":"2026-01-01"}]', '{"latitude":-6.2,"longitude":106.8,"city":"Jakarta"}', ${preferencesSql}, 1, 1, 'en', date('now'), date('now'));`,
+      );
+    };
+    insertCandidate("nopref-empty", `'{}'`);
+    insertCandidate("nopref-null", `NULL`);
+    insertCandidate(
+      "nopref-nogp",
+      `'{"minAge":20,"maxAge":35,"maxDistance":50}'`,
+    );
+    // Negative control: preference present but excludes the target's
+    // gender must still filter the candidate out.
+    insertCandidate(
+      "excluded-gp",
+      `'{"minAge":20,"maxAge":35,"genderPreference":["male"],"maxDistance":50}'`,
+    );
+
+    const matches = await runEffect(
+      matchRepo.getPotentialMatches({ userId: "target", limit: 50 }),
+    );
+    const ids = matches.map((m) => m.id);
+    expect(ids).toContain("nopref-empty");
+    expect(ids).toContain("nopref-null");
+    expect(ids).toContain("nopref-nogp");
+    expect(ids).not.toContain("excluded-gp");
+  });
 });

@@ -39,7 +39,8 @@ export async function runSubscriptionRemindersJob(env: Env): Promise<void> {
            WHERE subscription_tier != 'free'
              AND subscription_expires_at IS NOT NULL
              AND datetime(subscription_expires_at) BETWEEN datetime('now', '+2 days') AND datetime('now', '+3 days')
-             AND subscription_expiry_reminded_at IS NULL`,
+             AND subscription_expiry_reminded_at IS NULL
+           LIMIT 300`,
         ).all<ExpiringUser>();
         return results ?? [];
       },

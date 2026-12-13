@@ -15,6 +15,7 @@ import type {
   GetPotentialMatchesRequest,
 } from "@meetsmatch/cf-shared";
 import { haversineDistanceKm } from "@meetsmatch/cf-shared/geo";
+import { isStringArrayValue } from "@meetsmatch/cf-shared/guards";
 import {
   NotFoundError,
   DatabaseError,
@@ -54,7 +55,7 @@ interface MatchDbRow {
   is_profile_complete?: number | null;
   // Slim phase-1 columns for getPotentialMatches (short json_extract
   // aliases + interest overlap counts computed in SQL; short names keep
-  // per-row wire bytes down across up to limit*6 rows).
+  // per-row wire bytes down across up to limit*10 rows).
   lat?: number | string | null;
   lon?: number | string | null;
   lsrc?: string | null;
@@ -787,10 +788,11 @@ export class MatchRepository {
         // Phase 2 (after scoring) hydrates full rows for the winners only.
         // NOTE: ? placeholders bind in SQL-text order — the interests JSON
         // in the SELECT list is therefore the FIRST bound value.
-        // fetchLimit 6x (was 10x): SQL now prefilters the hard JS filters
-        // (bidirectional prefs + cooldowns), so a 6x pool still fills the
-        // requested limit after the remaining JS distance checks.
-        const fetchLimit = limit * 6;
+        // fetchLimit 10x (same pool size as before slimming): slim rows
+        // make the 10x pool affordable, and keeping 10x preserves fill
+        // behavior — the router only retries relaxed on an EMPTY result,
+        // so a smaller pool could under-fill in distance-sparse areas.
+        const fetchLimit = limit * 10;
         const currentInterestsJson = JSON.stringify(
           currentUser.interests ?? [],
         );
@@ -918,8 +920,11 @@ export class MatchRepository {
           values.push(currentUser.age, currentUser.age);
         }
         if (!relaxFilters && currentUser.gender) {
+          // COALESCE: json_array_length of a missing genderPreference is
+          // NULL in SQLite; without it, NOT(NULL AND ...) is NULL and
+          // candidates with no preference (kept by the JS check) drop out.
           sql += ` AND NOT (
-            json_array_length(u.preferences, '$.genderPreference') > 0
+            COALESCE(json_array_length(u.preferences, '$.genderPreference'), 0) > 0
             AND NOT EXISTS (
               SELECT 1 FROM json_each(u.preferences, '$.genderPreference')
               WHERE value = ?
@@ -1018,13 +1023,28 @@ export class MatchRepository {
             let candRelationshipType: string[] | undefined;
             if (slim) {
               if (row.gpref) {
-                candGenderPref = JSON.parse(String(row.gpref));
+                try {
+                  const parsed = JSON.parse(String(row.gpref));
+                  if (isStringArrayValue(parsed)) {
+                    candGenderPref = parsed;
+                  }
+                } catch {
+                  // Malformed stored JSON: treat as no gender preference
+                  // (the JS check below then keeps the candidate).
+                }
               }
               if (row.cmin != null) candMinAge = Number(row.cmin);
               if (row.cmax != null) candMaxAge = Number(row.cmax);
               if (row.cmaxd != null) candMaxDistance = Number(row.cmaxd);
               if (row.crel) {
-                candRelationshipType = JSON.parse(String(row.crel));
+                try {
+                  const parsed = JSON.parse(String(row.crel));
+                  if (isStringArrayValue(parsed)) {
+                    candRelationshipType = parsed;
+                  }
+                } catch {
+                  // Malformed stored JSON: treat as no relationship pref.
+                }
               }
             } else {
               const parsedPrefs =

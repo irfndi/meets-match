@@ -11,8 +11,10 @@ WHERE is_active = 1 AND is_profile_complete = 1 AND hidden_from_matches = 0;
 
 -- 2. Match list (MatchRepository.getList): user1_id = ? OR user2_id = ?
 --    ORDER BY created_at DESC LIMIT ?. Per-side (userX, created_at)
---    indexes let SQLite use a multi-index OR with an ordered merge
---    instead of scanning + sorting every match row.
+--    indexes narrow each side of the OR to that user's rows; verified
+--    EXPLAIN QUERY PLAN still sorts via a temp b-tree (multi-index OR
+--    over the older single-column indexes), so ordering is not free —
+--    the win is row narrowing, not ordered output.
 CREATE INDEX IF NOT EXISTS idx_matches_user1_created
 ON matches(user1_id, created_at DESC);
 

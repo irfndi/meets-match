@@ -42,9 +42,12 @@ export function activityTrackerMiddleware(
         if (waitUntil) {
           if ("waitUntil" in waitUntil) {
             waitUntil.waitUntil?.(promise);
-          } else {
+          } else if (waitUntil instanceof Function) {
             waitUntil(promise);
           }
+          // Plain-object contexts (test doubles cast to ExecutionContext):
+          // neither branch — the promise already has .catch attached, so
+          // fire-and-forget is safe and must not throw before next().
         }
       }
     }

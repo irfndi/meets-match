@@ -200,6 +200,32 @@ describe("persistAndEnqueueMany", () => {
     expect(result).toEqual([messages[1]]);
   });
 
+  it("skips a chunk whose insert fails and still sends later chunks", async () => {
+    const db = createMockD1();
+    (db.batch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("db down"),
+    );
+    const sendBatch = vi.fn(async (_messages: Array<{ body: string }>) => {});
+    const producer = new NotificationQueueProducer({
+      send: vi.fn(async () => {}),
+      sendBatch,
+    } as Queue & object);
+    const many = Array.from({ length: 101 }, (_, i) => ({
+      notificationId: `n${i}`,
+      userId: `u${i}`,
+      type: "LIKE",
+    }));
+
+    const result = await runEffect(persistAndEnqueueMany(db, producer, many));
+
+    // First chunk's INSERT failed whole (nothing persisted, nothing sent
+    // for it); the second chunk still persisted and enqueued.
+    expect(result).toEqual([many[100]]);
+    expect(sendBatch).toHaveBeenCalledTimes(1);
+    const sent = sendBatch.mock.calls[0][0] as Array<{ body: string }>;
+    expect(JSON.parse(sent[0].body).notificationId).toBe("n100");
+  });
+
   it("returns [] for no messages without touching db or queue", async () => {
     const db = createMockD1();
     const sendBatch = vi.fn(async () => {});

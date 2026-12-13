@@ -260,12 +260,13 @@ function deletePersistedNotifications(
 }
 
 /**
- * Batch form of `persistAndEnqueue`: inserts every row in one `db.batch`,
- * then enqueues in chunks of at most 100 via the producer. A failed chunk
- * is compensated by deleting that chunk's rows (same compensation as
- * `persistAndEnqueue`) and excluded from the result; later chunks still
+ * Batch form of `persistAndEnqueue`: inserts and enqueues chunk by chunk
+ * (at most 100 per chunk, aligned with the queue send-batch size). A chunk
+ * whose insert fails is skipped whole; a chunk whose enqueue fails is
+ * compensated by deleting its persisted rows (same compensation as
+ * `persistAndEnqueue`) and excluded from the result. Later chunks still
  * run. Returns only the messages successfully persisted and enqueued.
- * Never fails: an insert-batch failure returns an empty subset.
+ * Never fails.
  */
 export function persistAndEnqueueMany(
   db: D1Database,
@@ -275,25 +276,6 @@ export function persistAndEnqueueMany(
   return Effect.gen(function* () {
     if (messages.length === 0) return [];
 
-    const insertResult = yield* Effect.tryPromise({
-      try: async () => {
-        await db.batch(
-          messages.map((message) => insertNotificationStatement(db, message)),
-        );
-      },
-      catch: (error) => new Error(`persistNotifications: ${String(error)}`),
-    }).pipe(Effect.result);
-
-    if (insertResult._tag === "Failure") {
-      log.error(
-        "persistAndEnqueueMany",
-        "Failed to persist notifications",
-        { count: messages.length },
-        insertResult.failure,
-      );
-      return [];
-    }
-
     const succeeded: NotificationMessage[] = [];
     for (
       let start = 0;
@@ -301,6 +283,26 @@ export function persistAndEnqueueMany(
       start += QUEUE_SEND_BATCH_SIZE
     ) {
       const chunk = messages.slice(start, start + QUEUE_SEND_BATCH_SIZE);
+
+      const insertResult = yield* Effect.tryPromise({
+        try: async () => {
+          await db.batch(
+            chunk.map((message) => insertNotificationStatement(db, message)),
+          );
+        },
+        catch: (error) => new Error(`persistNotifications: ${String(error)}`),
+      }).pipe(Effect.result);
+
+      if (insertResult._tag === "Failure") {
+        log.error(
+          "persistAndEnqueueMany",
+          "Failed to persist chunk; skipping it",
+          { count: chunk.length },
+          insertResult.failure,
+        );
+        continue;
+      }
+
       const enqueueResult = yield* producer
         .enqueueBatch(chunk)
         .pipe(Effect.result);

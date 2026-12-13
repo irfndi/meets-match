@@ -10,7 +10,7 @@
  *
  * Usage: pnpm exec tsx scripts/bench-perf.ts [--users=20000] [--reps=7]
  * Regression budgets live in
- * services/cf-api/src/models/__tests__/perf-budgets.test.ts.
+ * services/cf-api/src/__tests__/perf-budgets.test.ts.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
