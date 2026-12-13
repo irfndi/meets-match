@@ -11,3 +11,5 @@ export * from "./version.js";
 export * from "./media.js";
 export * from "./geo.js";
 export * from "./preferences.js";
+export * from "./guards.js";
+export * from "./match-candidate.js";

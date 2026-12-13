@@ -7,7 +7,7 @@ import {
   Struct,
   optional,
 } from "effect/Schema";
-import { Gender, User } from "./user.js";
+import { Gender } from "./user.js";
 
 // --- Enums ---
 
@@ -75,33 +75,9 @@ export const MatchCandidate = Struct({
 });
 export type MatchCandidate = typeof MatchCandidate.Type;
 
-export function toMatchCandidate(user: typeof User.Type): MatchCandidate {
-  const firstRenderable = user.mediaUrls?.find(
-    (m) => m.type === "image" || m.type === "video",
-  );
-  return {
-    id: user.id,
-    username: user.username,
-    displayName: user.displayName,
-    bio: user.bio,
-    age: user.age,
-    birthDate: user.birthDate,
-    gender: user.gender,
-    interests: user.interests,
-    mediaUrls: firstRenderable
-      ? [{ url: firstRenderable.url, type: firstRenderable.type }]
-      : undefined,
-    location: user.location
-      ? {
-          latitude: user.location.latitude,
-          longitude: user.location.longitude,
-          city: user.location.city,
-          country: user.location.country,
-        }
-      : undefined,
-    phoneVerified: user.phoneVerified,
-  };
-}
+// Effect-free implementation lives in ../match-candidate.js (importing it
+// from here would pin the Schema runtime into cf-api's bundle).
+export { toMatchCandidate } from "../match-candidate.js";
 
 // --- Request/Response Types ---
 

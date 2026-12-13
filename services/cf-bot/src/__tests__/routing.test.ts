@@ -35,7 +35,6 @@ vi.mock("grammy", () => ({
   Bot: vi.fn(function () {
     return mockBotInstance;
   }),
-  session: vi.fn(() => vi.fn()),
   InlineKeyboard: class {
     text() {
       return this;

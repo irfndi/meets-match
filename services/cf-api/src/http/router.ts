@@ -1,4 +1,3 @@
-import { Schema } from "effect";
 import type {
   D1Database,
   KVNamespace,
@@ -16,16 +15,17 @@ import {
 } from "../models/error-report.js";
 import { BlockRepository } from "../models/block.js";
 import { GeocodingService } from "../models/geocoding.js";
+import { NotFoundError, ValidationError } from "@meetsmatch/cf-shared/errors";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import { runEffect } from "@meetsmatch/cf-shared/run-effect";
+import { extractMediaKeyFromUrl } from "@meetsmatch/cf-shared/media";
+import { toMatchCandidate } from "@meetsmatch/cf-shared/match-candidate";
+import { secretsEqual } from "@meetsmatch/cf-shared/auth";
 import {
-  NotFoundError,
-  ValidationError,
-  createLogger,
-  runEffect,
-  extractMediaKeyFromUrl,
-  toMatchCandidate,
-  NotificationPayload,
-  secretsEqual,
-} from "@meetsmatch/cf-shared";
+  isStringValue,
+  parseNotificationPayload,
+  type GuardInput,
+} from "@meetsmatch/cf-shared/guards";
 import { getVersionInfo } from "../lib/version.js";
 
 const log = createLogger("cf-api");
@@ -40,7 +40,7 @@ interface JsonBody {
   message?: string;
   type?: string;
   channel?: string;
-  payload?: string | object;
+  payload?: GuardInput;
   scheduledAt?: string;
   code?: string;
   amount?: number;
@@ -305,16 +305,18 @@ export class ApiRouter {
   ): Promise<Response> {
     const userId = path.replace("/users/", "");
     try {
-      const result = await runEffect(this.userRepo.getById({ userId }));
-      // BR: ?fields=language,mediaUrls projection — most callers read
-      // 1-3 fields but paid for the full ~1.7 kB user on every call.
       const fieldsParam = searchParams?.get("fields");
-      if (!fieldsParam) {
+      const fields = fieldsParam
+        ? fieldsParam.split(",").map((field) => field.trim())
+        : undefined;
+      // BR: ?fields= projection is pushed into the SQL SELECT in the
+      // repository; the filter below only drops non-requested keys that
+      // toUser() always materializes (e.g. id).
+      const result = await runEffect(this.userRepo.getById({ userId, fields }));
+      if (!fields) {
         return jsonResponse({ user: result });
       }
-      const requested = new Set(
-        fieldsParam.split(",").map((field) => field.trim()),
-      );
+      const requested = new Set(fields);
       const entries = Object.entries(result).filter(([key]) =>
         requested.has(key),
       );
@@ -387,7 +389,10 @@ export class ApiRouter {
     }
     try {
       const result = await runEffect(
-        this.matchRepo.getPendingLikes({ userId }),
+        this.matchRepo.getPendingLikes({
+          userId,
+          summary: searchParams?.get("summary") === "1",
+        }),
       );
       // BR: summary projection for callers that only need id+name
       // (bot likes keyboard, worker existence checks via API).
@@ -590,17 +595,12 @@ export class ApiRouter {
       // Payload travels as an object end-to-end; legacy string payloads
       // are parsed once here. DB storage remains a JSON string (model).
       let payloadObj: Record<string, string | number | boolean> | undefined;
-      const payloadAsRecord = Schema.decodeUnknownOption(NotificationPayload)(
-        body.payload,
-      );
-      if (payloadAsRecord._tag === "Some") {
-        payloadObj = payloadAsRecord.value;
-      } else if (Schema.is(Schema.String)(body.payload)) {
+      const payloadAsRecord = parseNotificationPayload(body.payload);
+      if (payloadAsRecord !== undefined) {
+        payloadObj = payloadAsRecord;
+      } else if (isStringValue(body.payload)) {
         try {
-          const parsed = Schema.decodeUnknownOption(NotificationPayload)(
-            JSON.parse(body.payload),
-          );
-          payloadObj = parsed._tag === "Some" ? parsed.value : undefined;
+          payloadObj = parseNotificationPayload(JSON.parse(body.payload));
         } catch {
           payloadObj = undefined;
         }

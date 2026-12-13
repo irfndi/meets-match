@@ -1,7 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 
 const log = createLogger("cf-bot.admin");
 

@@ -1,4 +1,4 @@
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import type { MyContext } from "../types.js";
 
 const log = createLogger("cf-bot.telegram-media");

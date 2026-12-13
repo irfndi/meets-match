@@ -1,13 +1,11 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { Env } from "../index.js";
-import {
-  computeAgeFromBirthDate,
-  createLogger,
-  runEffect,
-} from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import { runEffect } from "@meetsmatch/cf-shared/run-effect";
+import { computeAgeFromBirthDate } from "@meetsmatch/cf-shared/preferences";
 import {
   NotificationQueueProducer,
-  persistAndEnqueue,
+  persistAndEnqueueMany,
 } from "../notifications/queue.js";
 
 const log = createLogger("cf-worker.birthday");
@@ -20,6 +18,11 @@ interface BirthdayUser {
 
 interface MatchRow {
   match_user_id: string;
+}
+
+interface AgePlan {
+  userId: string;
+  age: number;
 }
 
 const isLeapYear = (y: number) =>
@@ -78,11 +81,41 @@ export async function runBirthdayJob(env: Env): Promise<void> {
     }
 
     const ageRefreshUsers = [...birthdayUsers, ...leapDayUsers];
-    yield* Effect.forEach(
+    const agePlanned = yield* Effect.forEach(
       ageRefreshUsers,
-      (user) => refreshAge(env, user, now),
-      { concurrency: 10, discard: true },
+      (user) => Effect.sync(() => planAge(user, now)),
+      { concurrency: 10 },
     );
+    const agePlans = agePlanned.filter(
+      (plan): plan is AgePlan => plan !== null,
+    );
+    if (agePlans.length > 0) {
+      yield* Effect.tryPromise({
+        try: async () => {
+          await env.DB.batch(
+            agePlans.map((plan) =>
+              env.DB.prepare("UPDATE users SET age = ? WHERE id = ?").bind(
+                plan.age,
+                plan.userId,
+              ),
+            ),
+          );
+        },
+        catch: (error) => new Error(String(error)),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() =>
+            log.error(
+              "runBirthdayJob",
+              "Failed to refresh ages",
+              { count: agePlans.length },
+              error,
+            ),
+          ),
+        ),
+        Effect.catch(() => Effect.void),
+      );
+    }
 
     yield* Effect.forEach(
       birthdayUsers,
@@ -105,46 +138,22 @@ export async function runBirthdayJob(env: Env): Promise<void> {
   }
 }
 
-function refreshAge(
-  env: Env,
-  user: BirthdayUser,
-  today: Date,
-): Effect.Effect<void, never, never> {
-  return Effect.gen(function* () {
-    const userId = String(user.id);
-    const birthDate = String(user.birth_date);
-    let age = computeAgeFromBirthDate(birthDate);
-    if (age == null) return;
+function planAge(user: BirthdayUser, today: Date): AgePlan | null {
+  const userId = String(user.id);
+  const birthDate = String(user.birth_date);
+  let age = computeAgeFromBirthDate(birthDate);
+  if (age == null) return null;
 
-    const birthMonth = parseInt(birthDate.slice(5, 7), 10);
-    const birthDay = parseInt(birthDate.slice(8, 10), 10);
-    const isLeapDayBirth = birthMonth === 2 && birthDay === 29;
-    const isFeb28NonLeap =
-      today.getMonth() === 1 &&
-      today.getDate() === 28 &&
-      !isLeapYear(today.getFullYear());
-    if (isLeapDayBirth && isFeb28NonLeap) age++;
+  const birthMonth = parseInt(birthDate.slice(5, 7), 10);
+  const birthDay = parseInt(birthDate.slice(8, 10), 10);
+  const isLeapDayBirth = birthMonth === 2 && birthDay === 29;
+  const isFeb28NonLeap =
+    today.getMonth() === 1 &&
+    today.getDate() === 28 &&
+    !isLeapYear(today.getFullYear());
+  if (isLeapDayBirth && isFeb28NonLeap) age++;
 
-    const exit = yield* Effect.result(
-      Effect.tryPromise({
-        try: () =>
-          env.DB.prepare("UPDATE users SET age = ? WHERE id = ?")
-            .bind(age, userId)
-            .run(),
-        catch: (error) => new Error(`updateAge ${userId}: ${String(error)}`),
-      }),
-    );
-    if (exit._tag === "Success") {
-      log.info("refreshAge", `Updated age to ${age} for ${userId}`);
-    } else {
-      log.error(
-        "refreshAge",
-        `Failed to update age for ${userId}`,
-        undefined,
-        exit.failure,
-      );
-    }
-  });
+  return { userId, age };
 }
 
 function notifyMatches(
@@ -200,35 +209,28 @@ function notifyMatches(
       `${firstName} has ${matchIds.length} mutual match(es)`,
     );
 
-    yield* Effect.forEach(
-      matchIds,
-      (matchUserId) =>
-        Effect.gen(function* () {
-          const exit = yield* Effect.result(
-            persistAndEnqueue(env.DB, producer, {
-              notificationId: crypto.randomUUID(),
-              userId: matchUserId,
-              type: "BIRTHDAY",
-              payload: {
-                message: `🎂 It's ${firstName}'s birthday today!\n\nSend them a message and make their day special! 💕`,
-              },
-            }),
-          );
-          if (exit._tag === "Success") {
-            log.info(
-              "notifyMatches",
-              `Notified ${matchUserId} about ${firstName}'s birthday`,
-            );
-          } else {
-            log.error(
-              "notifyMatches",
-              `Failed to notify ${matchUserId}`,
-              undefined,
-              exit.failure,
-            );
-          }
-        }),
-      { concurrency: 1, discard: true },
+    if (matchIds.length === 0) return;
+    const succeeded = yield* persistAndEnqueueMany(
+      env.DB,
+      producer,
+      matchIds.map((matchUserId) => ({
+        notificationId: crypto.randomUUID(),
+        userId: matchUserId,
+        type: "BIRTHDAY",
+        payload: {
+          message: `🎂 It's ${firstName}'s birthday today!\n\nSend them a message and make their day special! 💕`,
+        },
+      })),
+    );
+    if (succeeded.length < matchIds.length) {
+      log.error(
+        "notifyMatches",
+        `Failed to notify ${matchIds.length - succeeded.length} of ${matchIds.length} match(es) about ${firstName}'s birthday`,
+      );
+    }
+    log.info(
+      "notifyMatches",
+      `Notified ${succeeded.length} of ${matchIds.length} match(es) about ${firstName}'s birthday`,
     );
   });
 }

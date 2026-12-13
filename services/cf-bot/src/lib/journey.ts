@@ -1,5 +1,9 @@
-import { Schema } from "effect";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import {
+  isRecordValue,
+  isStringValue,
+  type GuardInput,
+} from "@meetsmatch/cf-shared/guards";
 
 const log = createLogger("cf-bot");
 
@@ -21,18 +25,46 @@ export interface UserJourney {
   lastErrorTrace?: string;
 }
 
-const JourneyEventSchema = Schema.Struct({
-  ts: Schema.String,
-  action: Schema.String,
-  detail: Schema.optional(Schema.String),
-  targetId: Schema.optional(Schema.String),
-});
+function parseJourneyEvent(value: GuardInput): JourneyEvent | undefined {
+  if (!isRecordValue(value)) return undefined;
+  if (!isStringValue(value.ts) || !isStringValue(value.action)) {
+    return undefined;
+  }
+  const event: JourneyEvent = { ts: value.ts, action: value.action };
+  if (value.detail !== undefined) {
+    if (!isStringValue(value.detail)) return undefined;
+    event.detail = value.detail;
+  }
+  if (value.targetId !== undefined) {
+    if (!isStringValue(value.targetId)) return undefined;
+    event.targetId = value.targetId;
+  }
+  return event;
+}
 
-const UserJourneySchema = Schema.Struct({
-  events: Schema.optional(Schema.Array(JourneyEventSchema)),
-  lastErrorAt: Schema.optional(Schema.String),
-  lastErrorTrace: Schema.optional(Schema.String),
-});
+function parseUserJourney(value: GuardInput): UserJourney | undefined {
+  if (!isRecordValue(value)) return undefined;
+  const journey: UserJourney = { events: [] };
+  if (value.events !== undefined) {
+    if (!Array.isArray(value.events)) return undefined;
+    const events: JourneyEvent[] = [];
+    for (const item of value.events) {
+      const event = parseJourneyEvent(item);
+      if (event === undefined) return undefined;
+      events.push(event);
+    }
+    journey.events = events;
+  }
+  if (value.lastErrorAt !== undefined) {
+    if (!isStringValue(value.lastErrorAt)) return undefined;
+    journey.lastErrorAt = value.lastErrorAt;
+  }
+  if (value.lastErrorTrace !== undefined) {
+    if (!isStringValue(value.lastErrorTrace)) return undefined;
+    journey.lastErrorTrace = value.lastErrorTrace;
+  }
+  return journey;
+}
 
 export async function getJourney(
   kv: KVNamespace,
@@ -41,16 +73,7 @@ export async function getJourney(
   const raw = await kv.get(`journey:${userId}`);
   if (!raw) return { events: [] };
   try {
-    const option = Schema.decodeUnknownOption(UserJourneySchema)(
-      JSON.parse(raw),
-    );
-    if (option._tag !== "Some") return { events: [] };
-    const value = option.value;
-    return {
-      events: value.events ? [...value.events] : [],
-      lastErrorAt: value.lastErrorAt,
-      lastErrorTrace: value.lastErrorTrace,
-    };
+    return parseUserJourney(JSON.parse(raw)) ?? { events: [] };
   } catch {
     return { events: [] };
   }

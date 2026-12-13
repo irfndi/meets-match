@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { D1Database } from "@cloudflare/workers-types";
-import { DatabaseError } from "@meetsmatch/cf-shared";
+import { DatabaseError } from "@meetsmatch/cf-shared/errors";
 
 export interface CreateReportRequest {
   reporterId: string;

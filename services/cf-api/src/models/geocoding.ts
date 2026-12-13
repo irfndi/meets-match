@@ -1,5 +1,5 @@
-import { Effect } from "effect";
-import { haversineDistanceKm } from "@meetsmatch/cf-shared";
+import * as Effect from "effect/Effect";
+import { haversineDistanceKm } from "@meetsmatch/cf-shared/geo";
 import type { KVNamespace } from "@cloudflare/workers-types";
 
 interface GeocodingAddress {

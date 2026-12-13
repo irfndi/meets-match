@@ -116,7 +116,10 @@ describe("ApiRouter", () => {
 
   beforeEach(() => {
     const db = createMockD1((sql, values) => {
-      if (sql.includes("SELECT * FROM users WHERE id")) {
+      if (sql.includes("SELECT referral_code FROM users WHERE id")) {
+        return { results: [{ referral_code: "REF123" }] };
+      }
+      if (sql.includes("FROM users WHERE id")) {
         return {
           results: [
             {
@@ -134,9 +137,6 @@ describe("ApiRouter", () => {
             },
           ],
         };
-      }
-      if (sql.includes("SELECT referral_code FROM users WHERE id")) {
-        return { results: [{ referral_code: "REF123" }] };
       }
       if (sql.includes("SELECT * FROM matches WHERE id")) {
         return {

@@ -36,25 +36,48 @@ describe("runReengagementJob", () => {
     const nearbyCount = opts.nearbyCount ?? 3;
     const queueOk = opts.queueOk ?? true;
 
-    const sendMock = vi.fn(async () => {
+    const sendMock = vi.fn(async (_body: string) => {
       if (!queueOk) throw new Error("queue down");
     });
-    const queue = { send: sendMock } as Queue & object;
+    const sendBatchMock = vi.fn(
+      async (messages: Iterable<{ body: string }>) => {
+        for (const message of messages) {
+          await sendMock(message.body);
+        }
+      },
+    );
+    const queue = { send: sendMock, sendBatch: sendBatchMock } as Queue &
+      object;
+
+    const countRows = [
+      { gender: "male", c: nearbyCount },
+      { gender: "female", c: nearbyCount },
+      { gender: "other", c: nearbyCount },
+    ];
 
     return {
       DB: castForTest<import("@cloudflare/workers-types").D1Database>({
         prepare: vi.fn((sql: string) => {
           const isCountQuery = sql.includes("COUNT(*)");
-          return {
-            bind: vi.fn(() => ({
-              all: vi.fn(async () => ({
-                results: isCountQuery ? [{ c: nearbyCount }] : candidates,
-              })),
-              first: vi.fn(async () => ({ c: isCountQuery ? nearbyCount : 0 })),
-              run: vi.fn(async () => ({ success: true })),
+          const stmt = {
+            bind: vi.fn(() => stmt),
+            all: vi.fn(async () => ({
+              results: isCountQuery ? countRows : candidates,
             })),
+            first: vi.fn(async () => ({ c: isCountQuery ? nearbyCount : 0 })),
+            run: vi.fn(async () => ({ success: true })),
           };
+          return stmt;
         }),
+        batch: vi.fn(
+          async (statements: Array<{ run: () => Promise<unknown> }>) => {
+            const results = [];
+            for (const statement of statements) {
+              results.push(await statement.run());
+            }
+            return results;
+          },
+        ),
       }),
       NOTIFICATION_QUEUE: queue,
       KV: castForTest<import("@cloudflare/workers-types").KVNamespace>({}),
@@ -65,6 +88,7 @@ describe("runReengagementJob", () => {
         fetch: vi.fn(async () => new Response()),
       }),
       _send: sendMock,
+      _sendBatch: sendBatchMock,
     };
   };
 
@@ -190,7 +214,7 @@ describe("runReengagementJob", () => {
     expect(env._send).not.toHaveBeenCalled();
   });
 
-  it("filters by gender IN when preference includes three genders", async () => {
+  it("counts all preferred genders when preference includes three genders", async () => {
     const env = createEnv({
       candidates: [
         {
@@ -206,14 +230,19 @@ describe("runReengagementJob", () => {
           last_reengagement_at: null,
         },
       ],
-      nearbyCount: 12,
+      // Per-gender count in the mock; marketingCount is the sum over the
+      // preferred genders (4+4+4) minus the candidate themself ("other").
+      nearbyCount: 4,
     });
     await runReengagementJob(env);
-    const genderFilteredCountCall = (env.DB.prepare as any).mock.calls.find(
-      (c: [string]) => c[0].includes("gender IN"),
+    const countCalls = (env.DB.prepare as any).mock.calls.filter(
+      (c: [string]) => c[0].includes("COUNT(*)"),
     );
-    expect(genderFilteredCountCall).toBeDefined();
-    expect(genderFilteredCountCall[0]).toContain("gender IN (?,?,?)");
+    // One grouped count query for the whole run, not one per candidate.
+    expect(countCalls).toHaveLength(1);
+    expect(countCalls[0][0]).toContain("GROUP BY gender");
+    const sent = (env._send as any).mock.calls[0][0] as string;
+    expect(JSON.parse(sent).payload.marketingCount).toBe(11);
   });
 
   it("continues processing other candidates when one fails", async () => {
@@ -226,40 +255,54 @@ describe("runReengagementJob", () => {
       DB: castForTest<import("@cloudflare/workers-types").D1Database>({
         prepare: vi.fn((sql: string) => {
           const isCountQuery = sql.includes("COUNT(*)");
-          return {
-            bind: vi.fn(() => ({
-              all: vi.fn(async () => ({
-                results: isCountQuery
-                  ? [{ c: 5 }]
-                  : [
-                      {
-                        id: "u1",
-                        first_name: "A",
-                        gender: "female",
-                        location: null,
-                        preferences: null,
-                        last_active: daysAgo(8),
-                        last_reengagement_stage: 0,
-                        last_reengagement_at: null,
-                      },
-                      {
-                        id: "u2",
-                        first_name: "B",
-                        gender: "male",
-                        location: null,
-                        preferences: null,
-                        last_active: daysAgo(20),
-                        last_reengagement_stage: 0,
-                        last_reengagement_at: null,
-                      },
-                    ],
-              })),
-              first: vi.fn(async () => ({ c: 5 })),
-              run: vi.fn(async () => ({ success: true })),
+          const stmt = {
+            bind: vi.fn(() => stmt),
+            all: vi.fn(async () => ({
+              results: isCountQuery
+                ? [
+                    { gender: "male", c: 5 },
+                    { gender: "female", c: 5 },
+                  ]
+                : [
+                    {
+                      id: "u1",
+                      first_name: "A",
+                      gender: "female",
+                      location: null,
+                      preferences: null,
+                      last_active: daysAgo(8),
+                      last_reengagement_stage: 0,
+                      last_reengagement_at: null,
+                    },
+                    {
+                      id: "u2",
+                      first_name: "B",
+                      gender: "male",
+                      location: null,
+                      preferences: null,
+                      last_active: daysAgo(20),
+                      last_reengagement_stage: 0,
+                      last_reengagement_at: null,
+                    },
+                  ],
             })),
+            first: vi.fn(async () => ({ c: 5 })),
+            run: vi.fn(async () => ({ success: true })),
           };
+          return stmt;
         }),
+        batch: vi.fn(
+          async (statements: Array<{ run: () => Promise<unknown> }>) => {
+            const results = [];
+            for (const statement of statements) {
+              results.push(await statement.run());
+            }
+            return results;
+          },
+        ),
       }),
+      // No sendBatch here: exercises the per-message fallback, where one
+      // failed send must not abort the other candidate.
       NOTIFICATION_QUEUE: { send: sendMock } as Queue & object,
       API_SERVICE: castForTest<import("@cloudflare/workers-types").Fetcher>({
         fetch: vi.fn(),
@@ -311,29 +354,41 @@ describe("runReengagementJob", () => {
               bind: vi.fn(() => ({ run: updateRun })),
             };
           }
-          return {
-            bind: vi.fn(() => ({
-              all: vi.fn(async () => ({
-                results: isCountQuery
-                  ? [{ c: 5 }]
-                  : [
-                      {
-                        id: "u1",
-                        first_name: "Alice",
-                        gender: "female",
-                        location: null,
-                        preferences: null,
-                        last_active: daysAgo(8),
-                        last_reengagement_stage: 0,
-                        last_reengagement_at: null,
-                      },
-                    ],
-              })),
-              first: vi.fn(async () => ({ c: 5 })),
-              run: vi.fn(async () => ({ success: true })),
+          const stmt = {
+            bind: vi.fn(() => stmt),
+            all: vi.fn(async () => ({
+              results: isCountQuery
+                ? [
+                    { gender: "male", c: 5 },
+                    { gender: "female", c: 5 },
+                  ]
+                : [
+                    {
+                      id: "u1",
+                      first_name: "Alice",
+                      gender: "female",
+                      location: null,
+                      preferences: null,
+                      last_active: daysAgo(8),
+                      last_reengagement_stage: 0,
+                      last_reengagement_at: null,
+                    },
+                  ],
             })),
+            first: vi.fn(async () => ({ c: 5 })),
+            run: vi.fn(async () => ({ success: true })),
           };
+          return stmt;
         }),
+        batch: vi.fn(
+          async (statements: Array<{ run: () => Promise<unknown> }>) => {
+            const results = [];
+            for (const statement of statements) {
+              results.push(await statement.run());
+            }
+            return results;
+          },
+        ),
       }),
       NOTIFICATION_QUEUE: {
         send: vi.fn(async () => {

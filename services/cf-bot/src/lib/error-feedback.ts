@@ -11,7 +11,7 @@ import {
 import { getMainMenuKeyboard } from "./main-menu.js";
 import { t, type Language } from "./i18n.js";
 import { getVersionInfo } from "./version.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import {
   classifySeverity,
   buildErrorSource,

@@ -15,12 +15,10 @@ import {
   isPhoneVerified,
 } from "../lib/user-utils.js";
 import { getMainMenuKeyboard } from "../lib/main-menu.js";
-import {
-  createLogger,
-  type Preferences,
-  type User,
-} from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import type { Preferences, User } from "@meetsmatch/cf-shared";
 import { replyWithError } from "../lib/error-feedback.js";
+import { invalidateUserLang } from "./match.js";
 
 const log = createLogger("cf-bot");
 import {
@@ -611,6 +609,7 @@ export async function handleSettingsLanguageCallback(
         .catch(() => {});
       return true;
     }
+    invalidateUserLang(env, userId);
 
     await ctx
       .answerCallbackQuery(`Language set to ${getLanguageLabel(selectedLang)}`)

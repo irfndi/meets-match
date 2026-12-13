@@ -5,6 +5,7 @@ import {
   NotificationQueueProducer,
   NotificationQueueConsumer,
   persistAndEnqueue,
+  persistAndEnqueueMany,
   type NotificationMessage,
 } from "../../notifications/queue.js";
 
@@ -62,6 +63,13 @@ function createMockD1(options: MockD1Options = {}) {
         })),
       };
     }),
+    batch: vi.fn(async (statements: Array<{ run: () => Promise<unknown> }>) => {
+      const results = [];
+      for (const statement of statements) {
+        results.push(await statement.run());
+      }
+      return results;
+    }),
   };
   return castForTest<import("@cloudflare/workers-types").D1Database>(mockD1);
 }
@@ -97,6 +105,114 @@ describe("persistAndEnqueue", () => {
     );
     expect(sqls).toContain("INSERT");
     expect(sqls).toContain("DELETE");
+  });
+});
+
+describe("persistAndEnqueueMany", () => {
+  const messages: NotificationMessage[] = [
+    { notificationId: "n1", userId: "u1", type: "LIKE" },
+    { notificationId: "n2", userId: "u2", type: "LIKE" },
+  ];
+
+  it("inserts all rows in one batch and enqueues via one sendBatch", async () => {
+    const db = createMockD1();
+    const sendBatch = vi.fn(async (_messages: Array<{ body: string }>) => {});
+    const producer = new NotificationQueueProducer({
+      send: vi.fn(async () => {}),
+      sendBatch,
+    } as Queue & object);
+
+    const result = await runEffect(
+      persistAndEnqueueMany(db, producer, messages),
+    );
+
+    expect(result).toEqual(messages);
+    const batch = db.batch as ReturnType<typeof vi.fn>;
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(batch.mock.calls[0][0]).toHaveLength(2);
+    expect(sendBatch).toHaveBeenCalledTimes(1);
+    const sent = sendBatch.mock.calls[0][0] as Array<{ body: string }>;
+    expect(sent.map((m) => JSON.parse(m.body).notificationId)).toEqual([
+      "n1",
+      "n2",
+    ]);
+  });
+
+  it("chunks sendBatch at 100 messages", async () => {
+    const db = createMockD1();
+    const sendBatch = vi.fn(async (_messages: Array<{ body: string }>) => {});
+    const producer = new NotificationQueueProducer({
+      send: vi.fn(async () => {}),
+      sendBatch,
+    } as Queue & object);
+    const many = Array.from({ length: 101 }, (_, i) => ({
+      notificationId: `n${i}`,
+      userId: `u${i}`,
+      type: "LIKE",
+    }));
+
+    const result = await runEffect(persistAndEnqueueMany(db, producer, many));
+
+    expect(result).toHaveLength(101);
+    expect(sendBatch).toHaveBeenCalledTimes(2);
+    expect((sendBatch.mock.calls[0][0] as unknown[]).length).toBe(100);
+    expect((sendBatch.mock.calls[1][0] as unknown[]).length).toBe(1);
+  });
+
+  it("deletes the chunk's rows and returns an empty subset when sendBatch fails", async () => {
+    const db = createMockD1();
+    const sendBatch = vi.fn(async () => {
+      throw new Error("queue full");
+    });
+    const producer = new NotificationQueueProducer({
+      send: vi.fn(async () => {}),
+      sendBatch,
+    } as Queue & object);
+
+    const result = await runEffect(
+      persistAndEnqueueMany(db, producer, messages),
+    );
+
+    expect(result).toEqual([]);
+    const batch = db.batch as ReturnType<typeof vi.fn>;
+    // First batch: inserts. Second batch: compensating deletes.
+    expect(batch).toHaveBeenCalledTimes(2);
+    expect(batch.mock.calls[1][0]).toHaveLength(2);
+    const deleteSqls = (db.prepare as ReturnType<typeof vi.fn>).mock.calls
+      .map((c) => String(c[0]))
+      .filter((sql) => sql.startsWith("DELETE"));
+    expect(deleteSqls).toHaveLength(2);
+  });
+
+  it("falls back to individual sends when sendBatch is missing, isolating failures", async () => {
+    const db = createMockD1();
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("first fails"))
+      .mockResolvedValue(undefined);
+    const producer = new NotificationQueueProducer({ send } as Queue & object);
+
+    const result = await runEffect(
+      persistAndEnqueueMany(db, producer, messages),
+    );
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result).toEqual([messages[1]]);
+  });
+
+  it("returns [] for no messages without touching db or queue", async () => {
+    const db = createMockD1();
+    const sendBatch = vi.fn(async () => {});
+    const producer = new NotificationQueueProducer({
+      send: vi.fn(async () => {}),
+      sendBatch,
+    } as Queue & object);
+
+    const result = await runEffect(persistAndEnqueueMany(db, producer, []));
+
+    expect(result).toEqual([]);
+    expect(db.batch).not.toHaveBeenCalled();
+    expect(sendBatch).not.toHaveBeenCalled();
   });
 });
 

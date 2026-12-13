@@ -24,11 +24,25 @@ function makeEnv(candidateRows: ExpiringRow[]) {
     return stmt;
   }
   const prepare = vi.fn((_sql: string) => makeStmt());
+  const batch = vi.fn(
+    async (statements: Array<{ run: () => Promise<unknown> }>) => {
+      const results = [];
+      for (const statement of statements) {
+        results.push(await statement.run());
+      }
+      return results;
+    },
+  );
   const send = vi.fn(async (_msg: string) => {});
+  const sendBatch = vi.fn(async (messages: Iterable<{ body: string }>) => {
+    for (const message of messages) {
+      await send(message.body);
+    }
+  });
   const env = castForTest<Env>({
-    DB: castForTest<D1Database>({ prepare }),
+    DB: castForTest<D1Database>({ prepare, batch }),
     KV: castForTest<KVNamespace>({}),
-    NOTIFICATION_QUEUE: castForTest<Queue>({ send }),
+    NOTIFICATION_QUEUE: castForTest<Queue>({ send, sendBatch }),
     API_SERVICE: castForTest<Fetcher>({}),
     BOT_SERVICE: castForTest<Fetcher>({}),
   });

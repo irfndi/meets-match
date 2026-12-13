@@ -1,11 +1,8 @@
-import { Struct, String, optional } from "effect/Schema";
-
-export const AppError = Struct({
-  code: String,
-  message: String,
-  details: optional(String),
-});
-export type AppError = typeof AppError.Type;
+export interface AppError {
+  code: string;
+  message: string;
+  details?: string;
+}
 
 export class NotFoundError extends Error {
   readonly _tag = "NotFoundError";

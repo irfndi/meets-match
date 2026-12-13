@@ -13,11 +13,11 @@ import { t, type Language, type Translations } from "./i18n.js";
 import { InlineKeyboard, Keyboard } from "grammy";
 import { isBotBlockedError } from "./error-feedback.js";
 import { cacheTelegramFileId } from "./telegram-media.js";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import {
-  createLogger,
   buildMediaKey,
   buildMediaPublicUrl,
-} from "@meetsmatch/cf-shared";
+} from "@meetsmatch/cf-shared/media";
 
 const log = createLogger("cf-bot");
 import {
@@ -25,7 +25,7 @@ import {
   handleLikeMessageConversation,
 } from "../handlers/match.js";
 
-interface ConversationState {
+export interface ConversationState {
   userId: string;
   field: string;
   step: number;

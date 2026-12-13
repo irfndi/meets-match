@@ -1,9 +1,12 @@
-import { Cause, Effect, Exit, pipe } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import type { Env } from "../index.js";
-import { createLogger } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
 import {
   NotificationQueueProducer,
-  persistAndEnqueue,
+  persistAndEnqueueMany,
+  type NotificationMessage,
 } from "../notifications/queue.js";
 
 const log = createLogger("cf-worker.subscriptionReminders");
@@ -11,6 +14,11 @@ const log = createLogger("cf-worker.subscriptionReminders");
 interface ExpiringUser {
   id: string;
   subscription_expires_at: string;
+}
+
+interface ExpiringPlan {
+  userId: string;
+  notification: NotificationMessage;
 }
 
 /**
@@ -22,8 +30,8 @@ interface ExpiringUser {
 export async function runSubscriptionRemindersJob(env: Env): Promise<void> {
   log.info("runSubscriptionRemindersJob", "Starting job");
 
-  const effect = pipe(
-    Effect.tryPromise({
+  const effect = Effect.gen(function* () {
+    const users = yield* Effect.tryPromise({
       try: async () => {
         const { results } = await env.DB.prepare(
           `SELECT id, subscription_expires_at
@@ -36,14 +44,64 @@ export async function runSubscriptionRemindersJob(env: Env): Promise<void> {
         return results ?? [];
       },
       catch: (error) => new Error(`fetchExpiringUsers: ${String(error)}`),
-    }),
-    Effect.flatMap((users) =>
-      Effect.forEach(users, (user) => processExpiringUser(env, user), {
-        concurrency: 5,
-        discard: true,
-      }),
-    ),
-  );
+    });
+    if (users.length === 0) return;
+
+    const plans = yield* Effect.forEach(
+      users,
+      (user) => Effect.sync(() => planExpiringUser(user)),
+      { concurrency: 5 },
+    );
+    const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
+    const succeeded = yield* persistAndEnqueueMany(
+      env.DB,
+      producer,
+      plans.map((plan) => plan.notification),
+    );
+    const succeededIds = new Set(
+      succeeded.map((message) => message.notificationId),
+    );
+    const succeededPlans = plans.filter((plan) =>
+      succeededIds.has(plan.notification.notificationId),
+    );
+    if (succeededPlans.length === 0) {
+      log.error(
+        "runSubscriptionRemindersJob",
+        `Failed to enqueue any of ${plans.length} expiry reminders`,
+      );
+      return;
+    }
+
+    yield* Effect.tryPromise({
+      try: async () => {
+        await env.DB.batch(
+          succeededPlans.map((plan) =>
+            env.DB.prepare(
+              "UPDATE users SET subscription_expiry_reminded_at = CURRENT_TIMESTAMP WHERE id = ?",
+            ).bind(plan.userId),
+          ),
+        );
+      },
+      catch: (error) => new Error(String(error)),
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() =>
+          log.error(
+            "runSubscriptionRemindersJob",
+            "Failed to mark users as reminded",
+            { count: succeededPlans.length },
+            error,
+          ),
+        ),
+      ),
+      Effect.catch(() => Effect.void),
+    );
+
+    log.info(
+      "runSubscriptionRemindersJob",
+      `Enqueued ${succeededPlans.length} of ${plans.length} expiry reminders`,
+    );
+  });
 
   const exit = await Effect.runPromiseExit(effect);
   if (Exit.isFailure(exit)) {
@@ -61,43 +119,15 @@ export async function runSubscriptionRemindersJob(env: Env): Promise<void> {
   log.info("runSubscriptionRemindersJob", "Job complete");
 }
 
-function processExpiringUser(
-  env: Env,
-  user: ExpiringUser,
-): Effect.Effect<void, never, never> {
-  return Effect.gen(function* () {
-    const userId = String(user.id);
-    const producer = new NotificationQueueProducer(env.NOTIFICATION_QUEUE);
-    const notificationId = crypto.randomUUID();
-
-    const enqueueResult = yield* persistAndEnqueue(env.DB, producer, {
-      notificationId,
+function planExpiringUser(user: ExpiringUser): ExpiringPlan {
+  const userId = String(user.id);
+  return {
+    userId,
+    notification: {
+      notificationId: crypto.randomUUID(),
       userId,
       type: "SUBSCRIPTION_EXPIRING",
       payload: { days: "3" },
-    }).pipe(Effect.result);
-
-    if (enqueueResult._tag === "Failure") {
-      log.error(
-        "processExpiringUser",
-        "Failed to enqueue expiry reminder",
-        { userId },
-        enqueueResult.failure,
-      );
-      return;
-    }
-
-    yield* Effect.tryPromise({
-      try: async () => {
-        await env.DB.prepare(
-          "UPDATE users SET subscription_expiry_reminded_at = CURRENT_TIMESTAMP WHERE id = ?",
-        )
-          .bind(userId)
-          .run();
-      },
-      catch: (error) => new Error(String(error)),
-    }).pipe(Effect.catch(() => Effect.void));
-
-    log.info("processExpiringUser", `Sent expiry reminder to ${userId}`);
-  });
+    },
+  };
 }

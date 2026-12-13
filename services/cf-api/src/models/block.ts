@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { D1Database } from "@cloudflare/workers-types";
-import { DatabaseError, ValidationError } from "@meetsmatch/cf-shared";
+import { DatabaseError, ValidationError } from "@meetsmatch/cf-shared/errors";
 
 export class BlockRepository {
   constructor(private readonly db: D1Database) {}

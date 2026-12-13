@@ -1,17 +1,23 @@
-import { Effect, Schema } from "effect";
+import * as Effect from "effect/Effect";
 import type { D1Database } from "@cloudflare/workers-types";
-import {
+import type {
   User,
-  DM_BYPASS_DAILY_LIMIT,
+  CreateUserRequest,
+  GetUserRequest,
+  UpdateUserRequest,
+  UpdateLastActiveRequest,
+  UpdateLastRemindedAtRequest,
+} from "@meetsmatch/cf-shared";
+import {
   NotFoundError,
   DatabaseError,
   ValidationError,
-  type CreateUserRequest,
-  type GetUserRequest,
-  type UpdateUserRequest,
-  type UpdateLastActiveRequest,
-  type UpdateLastRemindedAtRequest,
-} from "@meetsmatch/cf-shared";
+} from "@meetsmatch/cf-shared/errors";
+import { DM_BYPASS_DAILY_LIMIT } from "@meetsmatch/cf-shared/preferences";
+import {
+  isMediaUrlsValue,
+  isStringArrayValue,
+} from "@meetsmatch/cf-shared/guards";
 
 interface UserDbRow {
   id?: string | number;
@@ -64,16 +70,10 @@ interface PaymentBatchResult {
   results?: PaymentResultRow[];
 }
 
-// Decode boundaries for untrusted update payloads. A media item is either a
-// plain string (backward compatibility) or an object with string `url` and
-// `type` fields. `Schema.is` validates at runtime without ad hoc `typeof`
-// narrowing.
-const MediaItemSchema = Schema.Union([
-  Schema.String,
-  Schema.Struct({ url: Schema.String, type: Schema.String }),
-]);
-const MediaUrlsSchema = Schema.Array(MediaItemSchema);
-const UpdateMaskSchema = Schema.Array(Schema.String);
+// Decode boundaries for untrusted update payloads live in
+// @meetsmatch/cf-shared/guards (isMediaUrlsValue/isStringArrayValue):
+// a media item is either a plain string (backward compatibility) or an
+// object with string `url` and `type` fields.
 
 function startOfTodayIso(): string {
   const now = new Date();
@@ -90,6 +90,53 @@ function effectiveBypassUsed(row: UserDbRow): number {
   return Number(row.daily_dm_bypass_used ?? 0);
 }
 
+// Wire field (camelCase) → users column, for pushing ?fields= projections
+// into SQL instead of SELECT * + JS filtering. phoneVerified is derived
+// from phone_number in toUser(), so it maps to that column.
+const FIELD_TO_COLUMN = {
+  id: "id",
+  username: "username",
+  displayName: "first_name",
+  lastName: "last_name",
+  bio: "bio",
+  age: "age",
+  birthDate: "birth_date",
+  gender: "gender",
+  interests: "interests",
+  mediaUrls: "media_urls",
+  location: "location",
+  preferences: "preferences",
+  isActive: "is_active",
+  isSleeping: "is_sleeping",
+  isProfileComplete: "is_profile_complete",
+  phoneNumber: "phone_number",
+  phoneVerified: "phone_number",
+  language: "language",
+  subscriptionTier: "subscription_tier",
+  subscriptionExpiresAt: "subscription_expires_at",
+  dailySwipesUsed: "daily_swipes_used",
+  dailySwipesResetAt: "daily_swipes_reset_at",
+  dailyLikesUsed: "daily_likes_used",
+  dailyLikesResetAt: "daily_likes_reset_at",
+  dailyDislikesUsed: "daily_dislikes_used",
+  dailyDislikesResetAt: "daily_dislikes_reset_at",
+  dailyMediaUsed: "daily_media_used",
+  dailyMediaResetAt: "daily_media_reset_at",
+  referralCode: "referral_code",
+  referredBy: "referred_by",
+  referralCount: "referral_count",
+  referralBonusSwipes: "referral_bonus_swipes",
+  dmCredits: "dm_credits",
+  hiddenFromMatches: "hidden_from_matches",
+  mediaDeletedAt: "media_deleted_at",
+  lastInteractionAt: "last_interaction_at",
+  createdAt: "created_at",
+  updatedAt: "updated_at",
+  lastActive: "last_active",
+} satisfies Record<string, string>;
+
+const FIELD_COLUMN_MAP = new Map(Object.entries(FIELD_TO_COLUMN));
+
 export class UserRepository {
   constructor(private readonly db: D1Database) {}
 
@@ -98,8 +145,20 @@ export class UserRepository {
   ): Effect.Effect<typeof User.Type, NotFoundError | DatabaseError, never> {
     return Effect.tryPromise({
       try: async () => {
+        // Push ?fields= projection into SQL: most callers read 1-3 fields
+        // (e.g. language on every bot message) and previously paid a full
+        // SELECT * (~1.5 kB row) for them.
+        let columns = "*";
+        if (req.fields && req.fields.length > 0) {
+          const cols = new Set<string>(["id"]);
+          for (const field of req.fields) {
+            const column = FIELD_COLUMN_MAP.get(field);
+            if (column) cols.add(column);
+          }
+          columns = [...cols].join(", ");
+        }
         const result = await this.db
-          .prepare("SELECT * FROM users WHERE id = ?")
+          .prepare(`SELECT ${columns} FROM users WHERE id = ?`)
           .bind(req.userId)
           .first();
         if (!result) {
@@ -205,7 +264,7 @@ export class UserRepository {
         // silently produce a per-character mask. Require an array of strings.
         let maskSet: Set<string> | undefined;
         if (req.updateMask !== undefined) {
-          if (!Schema.is(UpdateMaskSchema)(req.updateMask)) {
+          if (!isStringArrayValue(req.updateMask)) {
             throw new ValidationError(
               "updateMask",
               "updateMask must be an array of strings",
@@ -284,9 +343,9 @@ export class UserRepository {
         if (user.mediaUrls !== undefined && shouldWrite("mediaUrls")) {
           // Accept the same shape addMedia stores / toUser returns
           // ({ url, type, uploadedAt }) plus plain strings for backward
-          // compatibility with older stored data. Decode at the boundary with
-          // an Effect Schema instead of ad hoc typeof narrowing.
-          if (!Schema.is(MediaUrlsSchema)(user.mediaUrls)) {
+          // compatibility with older stored data. Decoded at the boundary
+          // by isMediaUrlsValue (cf-shared/guards).
+          if (!isMediaUrlsValue(user.mediaUrls)) {
             throw new ValidationError(
               "mediaUrls",
               "mediaUrls must be an array of strings or media objects",
@@ -406,18 +465,20 @@ export class UserRepository {
         // Activity also unhides profiles the cleanup job hid for
         // inactivity — previously nothing ever cleared the flag, so a
         // returning user stayed invisible to everyone else forever.
-        await this.db
-          .prepare(
-            "UPDATE users SET last_active = CURRENT_TIMESTAMP, hidden_from_matches = 0 WHERE id = ?",
-          )
-          .bind(req.userId)
-          .run();
-        await this.db
-          .prepare(
-            "INSERT OR IGNORE INTO user_activity_days (user_id, day) VALUES (?, DATE('now'))",
-          )
-          .bind(req.userId)
-          .run();
+        // One D1 batch (single transactional RTT) instead of two
+        // sequential round trips on this every-interaction hot path.
+        await this.db.batch([
+          this.db
+            .prepare(
+              "UPDATE users SET last_active = CURRENT_TIMESTAMP, hidden_from_matches = 0 WHERE id = ?",
+            )
+            .bind(req.userId),
+          this.db
+            .prepare(
+              "INSERT OR IGNORE INTO user_activity_days (user_id, day) VALUES (?, DATE('now'))",
+            )
+            .bind(req.userId),
+        ]);
         return true;
       },
       catch: (error) => new DatabaseError("updateLastActive", error),

@@ -37,8 +37,13 @@ function createEnv(overrides?: {
 
   const runMock = vi.fn(async () => ({ success: true }));
   const allMock = vi.fn(async () => ({ results: candidates }));
-  const sendMock = vi.fn(async () => {
+  const sendMock = vi.fn(async (_body: string) => {
     if (!queueOk) throw new Error("queue down");
+  });
+  const sendBatchMock = vi.fn(async (messages: Iterable<{ body: string }>) => {
+    for (const message of messages) {
+      await sendMock(message.body);
+    }
   });
 
   const db = {
@@ -47,13 +52,23 @@ function createEnv(overrides?: {
         all: allMock,
         run: runMock,
       })),
+      all: allMock,
+      run: runMock,
     })),
+    batch: vi.fn(async (statements: Array<{ run: () => Promise<unknown> }>) => {
+      const results = [];
+      for (const statement of statements) {
+        results.push(await statement.run());
+      }
+      return results;
+    }),
   };
 
   return {
     DB: castForTest<D1Database>(db),
     KV: {} as KVNamespace,
-    NOTIFICATION_QUEUE: { send: sendMock } as Queue & object,
+    NOTIFICATION_QUEUE: { send: sendMock, sendBatch: sendBatchMock } as Queue &
+      object,
     API_SERVICE: castForTest<Fetcher>({ fetch: vi.fn() }),
     BOT_SERVICE: castForTest<Fetcher>({}),
     _send: sendMock,

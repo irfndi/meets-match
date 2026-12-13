@@ -1,15 +1,18 @@
 import { InlineKeyboard, Keyboard } from "grammy";
 import type { MyContext } from "../types.js";
 import type { Env } from "../index.js";
+import type { Preferences, User, MatchCandidate } from "@meetsmatch/cf-shared";
+import { createLogger } from "@meetsmatch/cf-shared/structured-log";
+import { haversineDistanceKm } from "@meetsmatch/cf-shared/geo";
+import { DM_BYPASS_DAILY_LIMIT } from "@meetsmatch/cf-shared/preferences";
 import {
-  createLogger,
-  type Preferences,
-  User,
-  MatchCandidate,
-  haversineDistanceKm,
-  DM_BYPASS_DAILY_LIMIT,
-} from "@meetsmatch/cf-shared";
-import { Schema } from "effect";
+  isBooleanValue,
+  isNumberValue,
+  isRecordValue,
+  isStringArrayValue,
+  isStringValue,
+  type GuardInput,
+} from "@meetsmatch/cf-shared/guards";
 
 const log = createLogger("cf-bot");
 import {
@@ -118,10 +121,46 @@ function getLang(user: LangUser): Language {
   return (user.language as Language) ?? "en";
 }
 
+const USER_LANG_TTL_MS = 5 * 60 * 1000;
+const USER_LANG_CACHE_MAX = 10000;
+
+// Per-isolate cache keyed by API_SERVICE binding identity so fresh mock
+// bindings in tests never read stale entries from another binding.
+const userLangCache = new WeakMap<
+  Fetcher,
+  Map<string, { lang: Language; expiresAt: number }>
+>();
+
+function getUserLangCacheMap(
+  env: Env,
+): Map<string, { lang: Language; expiresAt: number }> | null {
+  const binding = env.API_SERVICE;
+  if (!binding) return null;
+  let perBinding = userLangCache.get(binding);
+  if (!perBinding) {
+    perBinding = new Map();
+    userLangCache.set(binding, perBinding);
+  }
+  return perBinding;
+}
+
+export function invalidateUserLang(env: Env, userId: string): void {
+  const binding = env.API_SERVICE;
+  if (!binding) return;
+  userLangCache.get(binding)?.delete(userId);
+}
+
 export async function fetchUserLang(
   env: Env,
   userId: string,
 ): Promise<Language> {
+  if (!userId) return "en";
+  const cache = getUserLangCacheMap(env);
+  const cached = cache?.get(userId);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return cached.lang;
+    cache?.delete(userId);
+  }
   try {
     const res = await env.API_SERVICE.fetch(
       new Request(`http://api/users/${userId}?fields=language`, {
@@ -131,9 +170,15 @@ export async function fetchUserLang(
           : undefined,
       }),
     );
+    // Failures are not cached: a transient error must not pin "en" for 5min.
     if (!res.ok) return "en";
     const data = (await res.json()) as { user?: User };
-    return getLang(data.user ?? {});
+    const lang = getLang(data.user ?? {});
+    if (cache) {
+      if (cache.size >= USER_LANG_CACHE_MAX) cache.clear();
+      cache.set(userId, { lang, expiresAt: Date.now() + USER_LANG_TTL_MS });
+    }
+    return lang;
   } catch (error) {
     log.error(
       "fetchUserLang",
@@ -282,26 +327,165 @@ interface LastAction {
   timestamp: string;
 }
 
-const MatchQueueSchema = Schema.Struct({
-  matches: Schema.Array(MatchCandidate),
-  index: Schema.Number,
-  tier: Schema.String,
-  relaxed: Schema.optional(Schema.Boolean),
-  myLocation: Schema.optional(
-    Schema.Struct({
-      latitude: Schema.Number,
-      longitude: Schema.Number,
-    }),
-  ),
-  referralCode: Schema.optional(Schema.String),
-});
+// Hand-rolled parsers mirroring the former Schema definitions
+// (whole-value failure on any malformed field; excess keys ignored).
+// MatchCandidate's schema-derived type is readonly, so parsing builds a
+// mutable mirror and returns it (mutable → readonly is assignable).
+interface MutableMatchCandidate {
+  id: string;
+  username?: string;
+  displayName?: string;
+  bio?: string;
+  age?: number;
+  birthDate?: string;
+  gender?: "male" | "female" | "other" | "prefer_not_to_say";
+  interests?: string[];
+  mediaUrls?: Array<{ url: string; type: "image" | "video" }>;
+  location?: {
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    country?: string;
+  };
+  phoneVerified?: boolean;
+}
 
-const LastActionSchema = Schema.Struct({
-  matchId: Schema.String,
-  targetUserId: Schema.String,
-  action: Schema.String,
-  timestamp: Schema.String,
-});
+function parseMatchCandidate(value: GuardInput): MatchCandidate | undefined {
+  if (!isRecordValue(value)) return undefined;
+  if (!isStringValue(value.id)) return undefined;
+  const candidate: MutableMatchCandidate = { id: value.id };
+  if (value.username !== undefined) {
+    if (!isStringValue(value.username)) return undefined;
+    candidate.username = value.username;
+  }
+  if (value.displayName !== undefined) {
+    if (!isStringValue(value.displayName)) return undefined;
+    candidate.displayName = value.displayName;
+  }
+  if (value.bio !== undefined) {
+    if (!isStringValue(value.bio)) return undefined;
+    candidate.bio = value.bio;
+  }
+  if (value.age !== undefined) {
+    if (!isNumberValue(value.age)) return undefined;
+    candidate.age = value.age;
+  }
+  if (value.birthDate !== undefined) {
+    if (!isStringValue(value.birthDate)) return undefined;
+    candidate.birthDate = value.birthDate;
+  }
+  if (value.gender !== undefined) {
+    if (
+      value.gender !== "male" &&
+      value.gender !== "female" &&
+      value.gender !== "other" &&
+      value.gender !== "prefer_not_to_say"
+    ) {
+      return undefined;
+    }
+    candidate.gender = value.gender;
+  }
+  if (value.interests !== undefined) {
+    if (!isStringArrayValue(value.interests)) return undefined;
+    candidate.interests = value.interests;
+  }
+  if (value.mediaUrls !== undefined) {
+    if (!Array.isArray(value.mediaUrls)) return undefined;
+    const mediaUrls: Array<{ url: string; type: "image" | "video" }> = [];
+    for (const item of value.mediaUrls) {
+      if (!isRecordValue(item) || !isStringValue(item.url)) return undefined;
+      if (item.type !== "image" && item.type !== "video") return undefined;
+      mediaUrls.push({ url: item.url, type: item.type });
+    }
+    candidate.mediaUrls = mediaUrls;
+  }
+  if (value.location !== undefined) {
+    if (!isRecordValue(value.location)) return undefined;
+    const location: NonNullable<MutableMatchCandidate["location"]> = {};
+    if (value.location.latitude !== undefined) {
+      if (!isNumberValue(value.location.latitude)) return undefined;
+      location.latitude = value.location.latitude;
+    }
+    if (value.location.longitude !== undefined) {
+      if (!isNumberValue(value.location.longitude)) return undefined;
+      location.longitude = value.location.longitude;
+    }
+    if (value.location.city !== undefined) {
+      if (!isStringValue(value.location.city)) return undefined;
+      location.city = value.location.city;
+    }
+    if (value.location.country !== undefined) {
+      if (!isStringValue(value.location.country)) return undefined;
+      location.country = value.location.country;
+    }
+    candidate.location = location;
+  }
+  if (value.phoneVerified !== undefined) {
+    if (!isBooleanValue(value.phoneVerified)) return undefined;
+    candidate.phoneVerified = value.phoneVerified;
+  }
+  return candidate;
+}
+
+function parseMatchQueue(value: GuardInput): MatchQueue | undefined {
+  if (!isRecordValue(value)) return undefined;
+  if (!Array.isArray(value.matches)) return undefined;
+  const matches: MatchCandidate[] = [];
+  for (const item of value.matches) {
+    const candidate = parseMatchCandidate(item);
+    if (candidate === undefined) return undefined;
+    matches.push(candidate);
+  }
+  if (!isNumberValue(value.index) || !isStringValue(value.tier)) {
+    return undefined;
+  }
+  const queue: MatchQueue = {
+    matches,
+    index: value.index,
+    tier: value.tier,
+    relaxed: false,
+  };
+  if (value.relaxed !== undefined) {
+    if (!isBooleanValue(value.relaxed)) return undefined;
+    queue.relaxed = value.relaxed;
+  }
+  if (value.myLocation !== undefined) {
+    if (!isRecordValue(value.myLocation)) return undefined;
+    if (
+      !isNumberValue(value.myLocation.latitude) ||
+      !isNumberValue(value.myLocation.longitude)
+    ) {
+      return undefined;
+    }
+    queue.myLocation = {
+      latitude: value.myLocation.latitude,
+      longitude: value.myLocation.longitude,
+    };
+  }
+  if (value.referralCode !== undefined) {
+    if (!isStringValue(value.referralCode)) return undefined;
+    queue.referralCode = value.referralCode;
+  }
+  return queue;
+}
+
+function parseLastAction(value: GuardInput): LastAction | undefined {
+  if (!isRecordValue(value)) return undefined;
+  if (
+    !isStringValue(value.matchId) ||
+    !isStringValue(value.targetUserId) ||
+    !isStringValue(value.action) ||
+    !isStringValue(value.timestamp)
+  ) {
+    return undefined;
+  }
+  return {
+    matchId: value.matchId,
+    targetUserId: value.targetUserId,
+    action: value.action,
+    timestamp: value.timestamp,
+  };
+}
 
 async function getMatchQueue(
   kv: KVNamespace,
@@ -310,18 +494,7 @@ async function getMatchQueue(
   const value = await kv.get(`match_queue:${userId}`);
   if (!value) return null;
   try {
-    const option = Schema.decodeUnknownOption(MatchQueueSchema)(
-      JSON.parse(value),
-    );
-    if (option._tag === "None") return null;
-    return {
-      matches: option.value.matches,
-      index: option.value.index,
-      tier: option.value.tier,
-      relaxed: option.value.relaxed ?? false,
-      myLocation: option.value.myLocation,
-      referralCode: option.value.referralCode,
-    };
+    return parseMatchQueue(JSON.parse(value)) ?? null;
   } catch {
     return null;
   }
@@ -348,16 +521,7 @@ async function getLastAction(
   const value = await kv.get(`last_action:${userId}`);
   if (!value) return null;
   try {
-    const option = Schema.decodeUnknownOption(LastActionSchema)(
-      JSON.parse(value),
-    );
-    if (option._tag === "None") return null;
-    return {
-      matchId: option.value.matchId,
-      targetUserId: option.value.targetUserId,
-      action: option.value.action,
-      timestamp: option.value.timestamp,
-    };
+    return parseLastAction(JSON.parse(value)) ?? null;
   } catch {
     return null;
   }
