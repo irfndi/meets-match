@@ -888,17 +888,19 @@ export class MatchRepository {
         // Cooldown prefilters (JS below remains authoritative; the
         // '+1 second' buffers keep SQL exclusion a strict subset of the
         // JS millisecond comparisons at window boundaries).
+        // COALESCE(...,0)=1: a malformed updated_at makes datetime() NULL,
+        // and NOT(NULL) would silently drop the row (the JS check keeps it).
         sql += ` AND NOT (
           m.status = 'rejected'
           AND ((m.user1_id = ? AND m.user1_action = 'dislike')
                OR (m.user2_id = ? AND m.user2_action = 'dislike'))
           AND m.updated_at IS NOT NULL
-          AND datetime(m.updated_at) > datetime('now', '-3 days', '+1 second')
+          AND COALESCE(datetime(m.updated_at) > datetime('now', '-3 days', '+1 second'), 0) = 1
         ) AND NOT (
           ((m.user1_id = ? AND m.user1_action = 'skip' AND m.user2_action <> 'like')
            OR (m.user2_id = ? AND m.user2_action = 'skip' AND m.user1_action <> 'like'))
           AND m.updated_at IS NOT NULL
-          AND datetime(m.updated_at) > datetime('now', '-6 hours', '+1 second')
+          AND COALESCE(datetime(m.updated_at) > datetime('now', '-6 hours', '+1 second'), 0) = 1
         )`;
         values.push(
           currentUser.id,
@@ -911,9 +913,13 @@ export class MatchRepository {
         // re-checks). Candidate-side age window and gender preference must
         // include the current user.
         if (!relaxFilters && currentUser.age != null) {
+          // json_type guard: only numeric bounds prefilter. SQLite compares
+          // INTEGER < TEXT always, so a legacy string-typed bound ("25")
+          // would falsely exclude candidates the JS check (coercing
+          // comparison) keeps.
           sql += ` AND NOT (
-            json_extract(u.preferences, '$.minAge') IS NOT NULL
-            AND json_extract(u.preferences, '$.maxAge') IS NOT NULL
+            COALESCE(json_type(u.preferences, '$.minAge') IN ('integer', 'real'), 0) = 1
+            AND COALESCE(json_type(u.preferences, '$.maxAge') IN ('integer', 'real'), 0) = 1
             AND (? < json_extract(u.preferences, '$.minAge')
                  OR ? > json_extract(u.preferences, '$.maxAge'))
           )`;
