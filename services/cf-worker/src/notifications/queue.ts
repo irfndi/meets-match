@@ -294,12 +294,31 @@ export function persistAndEnqueueMany(
       }).pipe(Effect.result);
 
       if (insertResult._tag === "Failure") {
+        // One bad statement discards the whole transactional chunk; fall
+        // back to per-message persist so a single poison row cannot
+        // starve its chunk-mates (they self-heal next cron otherwise,
+        // but same-run delivery preserves the old isolation).
         log.error(
           "persistAndEnqueueMany",
-          "Failed to persist chunk; skipping it",
+          "Failed to persist chunk batch; falling back to per-message persist",
           { count: chunk.length },
           insertResult.failure,
         );
+        for (const message of chunk) {
+          const single = yield* persistAndEnqueue(db, producer, message).pipe(
+            Effect.result,
+          );
+          if (single._tag === "Success") {
+            succeeded.push(message);
+          } else {
+            log.error(
+              "persistAndEnqueueMany",
+              "Per-message persist also failed; skipping message",
+              { notificationId: message.notificationId },
+              single.failure,
+            );
+          }
+        }
         continue;
       }
 

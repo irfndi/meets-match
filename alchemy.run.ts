@@ -34,7 +34,9 @@ export default Stack(
     // ── Shared data resources ────────────────────────────────────────────
     const DB = yield* Cloudflare.D1.Database("DB", {
       name: isProd ? "meetsmatch" : "meetsmatch-dev",
-      migrationsDir: "./services/cf-api/migrations",
+      // beta.88 renamed the input prop to `migrations` (migrationsDir is
+      // output-only now); the old name silently skipped ALL migrations.
+      migrations: "./services/cf-api/migrations",
     });
     const KV = yield* Cloudflare.KV.Namespace("KV", {
       // Unique titles: the old wrangler namespaces are not adopted (their
