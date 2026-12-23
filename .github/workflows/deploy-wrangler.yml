@@ -1,8 +1,14 @@
 name: Deploy Wrangler (bridge)
 
-# Direct Wrangler deploy of the four prod Workers, bypassing Alchemy's R2
-# planning read (R2 is not enabled on the account). Bridge configs live in
-# deploy/wrangler/*.toml and must stay in sync with alchemy.run.ts.
+# Direct Wrangler deploy of the four prod Workers, bypassing Alchemy's state
+# store and plan step. Bridge configs live in deploy/wrangler/*.toml and must
+# stay in sync with alchemy.run.ts.
+#
+# This does NOT work around R2 being disabled on the account: the Worker upload
+# still validates the MEDIA_BUCKET binding and fails with
+# `R2 binding error for bucket 'meetsmatch-media' ... [code: 10136]`, so
+# cf-api and cf-bot cannot deploy (cf-tail, which has no R2 binding, can).
+# Enabling R2 in the Cloudflare dashboard is a prerequisite for either path.
 # Existing Worker secrets are preserved by wrangler deploy; --keep-vars
 # preserves plain vars not declared in the configs.
 # Rollback: `wrangler versions deploy <previous-version-id> --config <toml>`
