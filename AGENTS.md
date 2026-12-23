@@ -2,8 +2,10 @@
 
 Commands (package.json / Makefile): `pnpm install`, `pnpm dev`,
 `pnpm test`, `pnpm lint`, `pnpm typecheck:fast`, `pnpm format:check`,
-`pnpm policy:check`, `pnpm deploy:dev`, `pnpm deploy:prod` (CI preferred:
-main → dev, v* tag → prod; `--yes` mandatory, `--adopt` for prod).
+`pnpm policy:check`, `pnpm deploy:dev`, `pnpm deploy:prod` (deploy runs from
+its own workflow, `.github/workflows/deploy.yml`: main → dev, v* tag → prod;
+`--yes` mandatory, `--adopt` for prod. `.github/workflows/ci.yml` is the code
+gate only, so an infra outage cannot block merges).
 
 Layout: infra in `alchemy.run.ts`; contracts/schemas in
 `packages/cf-shared/src/contracts/`; cf-api `src/http/router.ts` +
