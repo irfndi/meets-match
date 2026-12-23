@@ -1,0 +1,74 @@
+name: Deploy
+
+# Deploy lives in its own workflow so an infrastructure outage (R2 is disabled
+# on the account, so both stages currently fail at apply) cannot red the CI
+# workflow and, with it, every code merge. The CI workflow is the code gate:
+# lint, typecheck, tests, Lean. This one only ships.
+#
+# Manual runs: Actions -> Deploy -> Run workflow, pick `main` for the dev stage
+# or a `v*` tag for prod. That is also how to re-prove the deploy once R2 is
+# enabled, without waiting for a push.
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-dev:
+    name: Deploy (dev)
+    if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && (contains(github.ref, '-pre') || contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') || contains(github.ref, '-snapshot') || contains(github.ref, '-nightly') || contains(github.ref, '-canary') || contains(github.ref, '-dev')))
+    runs-on: ubuntu-latest
+    concurrency: dev-deploy
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Deploy dev stage (alchemy)
+        run: pnpm deploy:dev
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BOT_TOKEN_DEV: ${{ secrets.BOT_TOKEN_DEV }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          API_SECRET: ${{ secrets.API_SECRET }}
+
+  deploy-prod:
+    name: Deploy CF Workers (prod)
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-pre') && !contains(github.ref, '-rc') && !contains(github.ref, '-beta') && !contains(github.ref, '-alpha') && !contains(github.ref, '-snapshot') && !contains(github.ref, '-nightly') && !contains(github.ref, '-canary') && !contains(github.ref, '-dev')
+    runs-on: ubuntu-latest
+    concurrency: prod-deploy
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Deploy prod stage (alchemy, --adopt)
+        run: pnpm deploy:prod
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          API_SECRET: ${{ secrets.API_SECRET }}
