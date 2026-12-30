@@ -46,15 +46,7 @@ dataset = "bot_metrics"
 ENVIRONMENT = "production"
 
 [triggers]
-crons = [
-  "0 8 * * *",
-  "0 9 * * *",
-  "0 10 * * *",
-  "0 11 * * *",
-  "0 12 * * *",
-  "*/5 * * * *",
-  "0 0 * * *",
-]
+crons = ["0 * * * *", "*/15 * * * *"]
 
 [observability]
 enabled = true
