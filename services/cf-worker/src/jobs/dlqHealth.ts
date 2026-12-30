@@ -21,9 +21,10 @@ export async function runDLQHealthCheck(env: Env): Promise<void> {
   const effect = Effect.tryPromise({
     try: async () => {
       const row = await env.DB.prepare(
-        `SELECT SUM(status = 'dlq') AS dlq,
-                SUM(status = 'dlq' AND dlq_at <= datetime('now', '-7 days')) AS expired
-         FROM notifications`,
+        `SELECT COUNT(*) AS dlq,
+                SUM(dlq_at <= datetime('now', '-7 days')) AS expired
+         FROM notifications
+         WHERE status = 'dlq'`,
       ).first<DlqCounts>();
       return {
         dlqCount: Number(row?.dlq ?? 0),

@@ -17,14 +17,10 @@ export interface Env {
   BOT_SERVICE: Fetcher;
   API_SECRET?: string;
   METRICS_ANALYTICS?: AnalyticsEngineDataset;
-  REENGAGEMENT_SCHEDULE?: string;
-  DLQ_PROCESSOR_SCHEDULE?: string;
-  BIRTHDAY_SCHEDULE?: string;
-  CLEANUP_SCHEDULE?: string;
-  SUBSCRIPTION_EXPIRY_SCHEDULE?: string;
-  INCOMPLETE_PROFILE_SCHEDULE?: string;
-  DAILY_ACTIVE_STATES_SCHEDULE?: string;
 }
+
+const HOURLY_CRON = "0 * * * *";
+const DLQ_SWEEP_CRON = "*/15 * * * *";
 
 interface DlqMessageBody {
   notificationId?: string;
@@ -82,26 +78,22 @@ export default {
     env: Env,
     _ctx: ExecutionContext,
   ): Promise<void> {
-    const reengagementSchedule = env.REENGAGEMENT_SCHEDULE || "0 10 * * *";
-    const dlqSchedule = env.DLQ_PROCESSOR_SCHEDULE || "*/5 * * * *";
-    const birthdaySchedule = env.BIRTHDAY_SCHEDULE || "0 9 * * *";
-    const cleanupSchedule = env.CLEANUP_SCHEDULE || "0 11 * * *";
-    const subscriptionExpirySchedule =
-      env.SUBSCRIPTION_EXPIRY_SCHEDULE || "0 0 * * *";
-    const incompleteProfileSchedule =
-      env.INCOMPLETE_PROFILE_SCHEDULE || "0 12 * * *";
-    const dailyActiveStatesSchedule =
-      env.DAILY_ACTIVE_STATES_SCHEDULE || "0 8 * * *";
-
-    if (event.cron === reengagementSchedule) {
-      await runReengagementJob(env);
-    } else if (event.cron === dlqSchedule) {
+    if (event.cron === DLQ_SWEEP_CRON) {
       await runDLQHealthCheck(env);
-    } else if (event.cron === birthdaySchedule) {
-      await runBirthdayJob(env);
-    } else if (event.cron === cleanupSchedule) {
-      await runCleanupJob(env);
-    } else if (event.cron === subscriptionExpirySchedule) {
+      return;
+    }
+    if (event.cron !== HOURLY_CRON) {
+      console.log(`[scheduled] Unknown cron: ${event.cron}`);
+      return;
+    }
+    const hour = new Date(event.scheduledTime).getUTCHours();
+    await runHourlyJob(hour, env);
+  },
+};
+
+async function runHourlyJob(hour: number, env: Env): Promise<void> {
+  switch (hour) {
+    case 0:
       // Reminders first (their window is 2–3 days out); a reminder
       // failure must not block the downgrade sweep.
       try {
@@ -110,15 +102,26 @@ export default {
         console.error("[scheduled] subscription reminders failed:", error);
       }
       await runSubscriptionExpiryJob(env);
-    } else if (event.cron === incompleteProfileSchedule) {
-      await runIncompleteProfileReengagementJob(env);
-    } else if (event.cron === dailyActiveStatesSchedule) {
+      return;
+    case 8:
       await runDailyActiveStatesJob(env);
-    } else {
-      console.log(`[scheduled] Unknown cron: ${event.cron}`);
-    }
-  },
-};
+      return;
+    case 9:
+      await runBirthdayJob(env);
+      return;
+    case 10:
+      await runReengagementJob(env);
+      return;
+    case 11:
+      await runCleanupJob(env);
+      return;
+    case 12:
+      await runIncompleteProfileReengagementJob(env);
+      return;
+    default:
+      return;
+  }
+}
 
 async function processDLQMessage(
   env: Env,

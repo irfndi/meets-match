@@ -92,11 +92,15 @@ export default Stack(
       },
     });
 
-    const Tail = yield* Cloudflare.Worker("Tail", {
-      name: isProd ? "meetsmatch-tail" : "meetsmatch-tail-dev",
-      main: "./services/cf-tail/src/index.ts",
-      env: { ANALYTICS: BOT_METRICS },
-    });
+    // Tail consumer is prod-only: it logs every bot event, and a dev-stage
+    // consumer would multiply the free-plan request/log budget for nothing.
+    const Tail = isProd
+      ? yield* Cloudflare.Worker("Tail", {
+          name: "meetsmatch-tail",
+          main: "./services/cf-tail/src/index.ts",
+          env: { ANALYTICS: BOT_METRICS },
+        })
+      : undefined;
 
     const botEnv = {
       DB,
@@ -124,26 +128,19 @@ export default Stack(
     const Bot = yield* Cloudflare.Worker("Bot", {
       name: isProd ? "meetsmatch-bot" : "meetsmatch-bot-dev",
       main: "./services/cf-bot/src/index.ts",
-      crons: ["0 */6 * * *"],
-      tailConsumers: [Tail],
+      // Dev has no cron triggers (Workers Free allows 5 per account).
+      crons: isProd ? ["0 */6 * * *"] : [],
+      tailConsumers: Tail ? [Tail] : [],
       env: botEnv,
     });
 
     const Worker = yield* Cloudflare.Worker("Worker", {
       name: isProd ? "meetsmatch-worker" : "meetsmatch-worker-dev",
       main: "./services/cf-worker/src/index.ts",
-      // Dev has no cron triggers (Cloudflare free-plan limit), as before.
-      crons: isProd
-        ? [
-            "0 8 * * *",
-            "0 9 * * *",
-            "0 10 * * *",
-            "0 11 * * *",
-            "0 12 * * *",
-            "*/5 * * * *",
-            "0 0 * * *",
-          ]
-        : [],
+      // Two triggers keep the account within the 5-cron free-plan allowance:
+      // hourly (branches on UTC hour for the daily jobs) + 15-minute DLQ
+      // sweep. Dev has no cron triggers.
+      crons: isProd ? ["0 * * * *", "*/15 * * * *"] : [],
       env: {
         DB,
         KV,
